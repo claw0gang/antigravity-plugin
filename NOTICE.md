@@ -6,11 +6,11 @@ References to Google Antigravity, OpenClaw, Claude, Codex, Anthropic, OpenAI, an
 
 ## Upstream service terms
 
-As of 2026-11-26, Google's published Antigravity Additional Terms and FAQ state that using third-party software, tools, or services, including OpenClaw, to access Antigravity with an individual Antigravity login/OAuth is prohibited and may result in suspension or termination.
+As of 2026-12-09, Google's published [Antigravity Additional Terms](https://antigravity.google/terms) and [FAQ](https://antigravity.google/docs/faq/) state that running the unmodified Antigravity harness through its supported interfaces—including using the Antigravity CLI in headless mode, calling it as a tool or subagent from another harness, wrapping it with a third-party UI (such as via Agent Client Protocol), and configuring it via supported customization and extension mechanisms (such as custom agents, MCP servers, skills, rules, hooks, plugins, or supported prompt extensions)—is permitted.
 
-Do not use an individual or personal Antigravity account through this integration unless Google expressly authorizes that use.
+Using Antigravity entitlements or credentials (such as OAuth tokens) directly outside the official Antigravity runtime, modifying or bypassing the runtime, repurposing the Antigravity harness as a raw model proxy for an external agent loop or inference backend, or sharing, pooling, or reselling individual entitlements across multiple users remains prohibited. According to Google's terms, violations may result in suspension of Antigravity access (with an appeal path) without impacting the broader Google account.
 
-Certain Gemini Enterprise and Google Cloud access routes are governed by separate administrator or Google Cloud terms rather than the individual Antigravity Additional Terms. Users and administrators are responsible for confirming that their applicable agreement permits the intended integration. Use of third-party models may also be subject to the applicable model provider's terms.
+Certain Gemini Enterprise, Google Workspace, and Google Cloud access routes are governed by separate administrator or Google Cloud terms rather than the individual Antigravity Additional Terms. Users and administrators are responsible for confirming that their applicable agreement permits the intended integration. Use of third-party models (such as Anthropic models) may also be subject to the applicable model provider's terms.
 
 Current upstream references:
 
