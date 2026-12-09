@@ -359,7 +359,7 @@ Treat the configured `command`, AGY project roots, `addDirs`, credentials and pe
 
 This plugin does not provide Google credentials or bypass AGY authentication/access controls.
 
-Google's current Antigravity Additional Terms and FAQ state that using third-party software, including OpenClaw, to access Antigravity with an individual Antigravity login/OAuth is prohibited and may result in suspension or termination. Do not use an individual/personal Antigravity account with this integration unless Google expressly authorizes that use. Enterprise and Google Cloud routes may be governed by separate terms; verify the agreement that applies to the deployment.
+Google's [Antigravity Additional Terms](https://antigravity.google/terms) and [FAQ](https://antigravity.google/docs/faq) (checked December 9, 2026) explicitly permit running the unmodified Antigravity CLI in headless mode and calling it as a tool or subagent from another harness, as well as configuring it through supported customization mechanisms (such as custom agents, hooks, and plugins). Extracting OAuth tokens/credentials outside the official runtime, repurposing the harness as a raw model proxy for an external agent loop, or sharing/pooling/reselling individual entitlements across multiple users remains prohibited. Enterprise, Workspace, and Google Cloud routes may be governed by separate terms; verify the agreement that applies to the deployment.
 
 ## 18. Reference
 
