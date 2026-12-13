@@ -126,23 +126,16 @@ test("uncertain termination retains durable claim and revokes callbacks", async 
   await assert.rejects(begin(f), /active or interrupted attempt/);
 });
 
-test("stale init cannot write after reset and reset keeps epoch tombstone", async () => {
-  const f = createRuntime(); const lease = await begin(f); await bind(f, lease);
-  let observedRevocation = false;
-  assert.equal(await f.bindings.clear({ ...identity, cancelAndDrain: async () => {
-    await assert.rejects(lease.assertCurrent, /stale/);
-    await assert.rejects(() => f.bindings.resolve(identity), /reset is pending/);
-    observedRevocation = true;
-  } }), true);
-  assert.equal(observedRevocation, true);
+test("host replacement fences the old init and starts with a fresh epoch", async () => {
+  const f = createRuntime();
+  const lease = await begin(f);
+  await bind(f, lease);
+  f.set(identity, { sessionId: identity.openclawSessionId, lifecycleRevision: "host-generation-2" });
   assert.equal(await f.bindings.resolve(identity), undefined);
-  const envelope = f.get().pluginExtensions?.antigravity as Record<string, unknown>;
-  assert.notEqual(envelope.epoch, lease.epoch);
-  assert.equal(envelope.binding, undefined);
   await assert.rejects(bind(f, lease, "stale-conversation"), /stale/);
-  const successor = await begin(f);
-  assert.notEqual(successor.epoch, lease.epoch);
-  assert.equal(successor.binding, undefined);
+  const next = await begin(f);
+  assert.notEqual(next.epoch, lease.epoch);
+  assert.equal(next.binding, undefined);
 });
 
 test("physical delete/recreate never resurrects old callback even with reused host generation", async () => {
@@ -153,23 +146,18 @@ test("physical delete/recreate never resurrects old callback even with reused ho
   await assert.rejects(bind(f, old), /stale/);
 });
 
-test("failed host drain keeps reset pending and blocks fresh/resume", async () => {
-  const f = createRuntime(); const lease = await begin(f); await bind(f, lease);
-  await assert.rejects(f.bindings.clear({ ...identity, cancelAndDrain: async () => { throw new Error("drain failed"); } }), /drain failed/);
+test("a retained 0.3.4 reset tombstone blocks new work without mutation", async () => {
+  const f = createRuntime();
+  const lease = await begin(f);
+  await bind(f, lease);
+  const stored = f.get().pluginExtensions!.antigravity as Record<string, unknown>;
+  delete stored.activeAttempt;
+  stored.resetPending = true;
+  const before = structuredClone(f.get());
+  await assert.rejects(f.bindings.resolve(identity), /reset is pending/);
   await assert.rejects(begin(f), /reset is pending/);
   await assert.rejects(lease.assertCurrent, /stale/);
-  await assert.rejects(f.bindings.clear({ ...identity, cancelAndDrain: async () => {} }), /reset already pending/);
-});
-
-test("reset requires host cancellation/drain and preserves other sessions/extensions", async () => {
-  const f = createRuntime(); f.get().pluginExtensions = { other: { keep: true } };
-  const lease = await begin(f); await bind(f, lease);
-  const otherIdentity = { ...identity, openclawSessionKey: "agent:main:child:2", openclawSessionId: "session-2" };
-  f.set(otherIdentity); const other = structuredClone(f.get(otherIdentity));
-  await assert.rejects(f.bindings.clear(identity), /qualified host cancellation\/drain/);
-  await f.bindings.clear({ ...identity, cancelAndDrain: async () => {} });
-  assert.deepEqual(f.get(otherIdentity), other);
-  assert.deepEqual(f.get().pluginExtensions?.other, { keep: true });
+  assert.deepEqual(f.get(), before);
 });
 
 test("ownership lost after async update but before commit cannot persist stale init", async () => {
@@ -213,8 +201,6 @@ test("present malformed and legacy metadata rejects unchanged until explicitly r
     await assert.rejects(() => f.bindings.resolve(identity), /invalid ANTIGRAVITY/);
     await assert.rejects(begin(f), /invalid ANTIGRAVITY/);
     assert.deepEqual(f.get(), before);
-    assert.equal(await f.bindings.clear({ ...identity, cancelAndDrain: async () => {} }), true);
-    assert.equal(await f.bindings.resolve(identity), undefined);
     assert.deepEqual(f.get().pluginExtensions?.other, { keep: true });
   }
 });
@@ -258,7 +244,7 @@ test("reset and binding mismatch revoke delayed final-result delivery", async ()
   envelope.binding.conversationId = "another-conversation";
   await assert.rejects(() => f.bindings.assertResultCurrent(lease), /invalid ANTIGRAVITY/);
   envelope.binding.conversationId = "conversation-1";
-  await f.bindings.clear({ ...identity, cancelAndDrain: async () => { await assert.rejects(() => f.bindings.assertResultCurrent(lease), /delivery revoked/); } });
+  f.set(identity, { sessionId: identity.openclawSessionId, lifecycleRevision: "host-generation-2" });
   await assert.rejects(() => f.bindings.assertResultCurrent(lease), /delivery revoked/);
 });
 
@@ -285,57 +271,6 @@ test("retired cleanup cannot publish a delayed settled-attempt commit", async ()
 });
 
 
-test("reset deadline retains pending tombstone and late drain cannot clear it", async () => {
-  const f = createRuntime(); const lease = await begin(f); await bind(f, lease);
-  let releaseDrain!: () => void;
-  let markDrainStarted!: () => void;
-  let drainFinished = false;
-  const drainReleased = new Promise<void>((resolve) => { releaseDrain = resolve; });
-  const drainStarted = new Promise<void>((resolve) => { markDrainStarted = resolve; });
-  const reset = f.bindings.clear({ ...identity, timeoutMs: 30, cancelAndDrain: async () => {
-    markDrainStarted(); await drainReleased; drainFinished = true;
-  } });
-  const rejection = assert.rejects(reset, /reset timed out.*late metadata commits are revoked/);
-  await drainStarted;
-  await rejection;
-  const pending = structuredClone(f.get());
-  await assert.rejects(() => f.bindings.resolve(identity), /reset is pending/);
-  await assert.rejects(begin(f), /reset is pending/);
-  releaseDrain();
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.equal(drainFinished, true, "timeout does not pretend the external callback stopped");
-  assert.deepEqual(f.get(), pending);
-  await assert.rejects(() => f.bindings.resolve(identity), /reset is pending/);
-  await assert.rejects(lease.assertCurrent, /stale/);
-});
-
-test("reset deadline fences a delayed host final commit", async () => {
-  const f = createRuntime(); const lease = await begin(f); await bind(f, lease);
-  let releaseCommit!: () => void;
-  let markFinalPrepared!: () => void;
-  const commitReleased = new Promise<void>((resolve) => { releaseCommit = resolve; });
-  const finalPrepared = new Promise<void>((resolve) => { markFinalPrepared = resolve; });
-  let commits = 0;
-  f.beforeCommit(async () => { if (++commits === 2) { markFinalPrepared(); await commitReleased; } });
-  const reset = f.bindings.clear({ ...identity, timeoutMs: 30, cancelAndDrain: async () => {} });
-  const rejection = assert.rejects(reset, /reset timed out/);
-  await finalPrepared;
-  await rejection;
-  const pending = structuredClone(f.get());
-  releaseCommit();
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  assert.deepEqual(f.get(), pending);
-  await assert.rejects(() => f.bindings.resolve(identity), /reset is pending/);
-});
-
-test("reset budget cannot be disabled or widened past the shared maximum", async () => {
-  const f = createRuntime(); const before = structuredClone(f.get());
-  for (const timeoutMs of [0, -1, Infinity, NaN, 6_001]) {
-    await assert.rejects(f.bindings.clear({ ...identity, timeoutMs, cancelAndDrain: async () => {} }), /finite, positive and at most 6000/);
-  }
-  assert.deepEqual(f.get(), before);
-});
-
 test("old generic CLI bindings and foreign harness ownership require a host reset without conversion", async () => {
   for (const previous of [
     { cliSessionIds: { "antigravity-cli": "old-native-conversation" } },
@@ -345,9 +280,6 @@ test("old generic CLI bindings and foreign harness ownership require a host rese
     const before = structuredClone(f.get());
     await assert.rejects(f.bindings.resolve(identity), /reset|new session/);
     await assert.rejects(begin(f), /reset|new session/);
-    let drained = false;
-    await assert.rejects(f.bindings.clear({ ...identity, cancelAndDrain: async () => { drained = true; } }), /reset|new session/);
-    assert.equal(drained, false);
     assert.deepEqual(f.get(), before);
   }
 });
@@ -374,4 +306,134 @@ test("owner revocation during an awaited full-entry check fences its late snapsh
   await started; active = false; release();
   await assert.rejects(pending, /owner replaced/);
   assert.ok(f.get().pluginExtensions?.antigravity, "revocation does not clear a possibly owned durable claim");
+});
+
+const restrictedNativePolicy = "agy-native-tools/v1:workspace-files";
+const widerNativePolicy = "agy-native-tools/v1:workspace-files-and-schedule";
+
+test("native permissions bind atomically to a fresh conversation and survive compatible resume", async () => {
+  const f = createRuntime();
+  const first = await begin(f, { nativePolicy: restrictedNativePolicy });
+  assert.equal(first.nativePolicy, restrictedNativePolicy);
+  const binding = await bind(f, first);
+  assert.equal(binding.nativePolicy, restrictedNativePolicy);
+  assert.deepEqual(await bind(f, first), binding);
+  await f.bindings.endAttempt(first, { terminationConfirmed: true });
+  await f.bindings.assertResultCurrent(first);
+  const restarted = new AntigravitySessionBindings(f.runtime, qualifiedFixture);
+  assert.deepEqual(await restarted.resolve(identity, restrictedNativePolicy), binding);
+  const resumed = await restarted.beginAttempt({
+    ...identity, modelId, scopeKey, nativePolicy: restrictedNativePolicy, assertActive: noOp,
+  });
+  assert.equal(resumed.nativePolicy, restrictedNativePolicy);
+  assert.deepEqual(resumed.binding, binding);
+  assert.equal(resumed.binding?.conversationId, "conversation-1");
+});
+
+test("wider and unproven native grants reject restricted resume before a claim or metadata change", async () => {
+  for (const nativePolicy of [undefined, widerNativePolicy]) {
+    const f = createRuntime();
+    const first = await begin(f, nativePolicy !== undefined ? { nativePolicy } : {});
+    await bind(f, first);
+    await f.bindings.endAttempt(first, { terminationConfirmed: true });
+    const before = structuredClone(f.get());
+    await assert.rejects(f.bindings.resolve(identity, restrictedNativePolicy), /native tool policy/);
+    await assert.rejects(begin(f, { nativePolicy: restrictedNativePolicy }), /native tool policy/);
+    assert.deepEqual(f.get(), before);
+    const compatible = await begin(f, nativePolicy !== undefined ? { nativePolicy } : {});
+    assert.equal(compatible.binding?.nativePolicy, nativePolicy);
+    assert.equal(compatible.binding?.conversationId, "conversation-1");
+  }
+});
+
+test("a restricted binding rejects absent current policy while ordinary unrestricted resumes remain compatible", async () => {
+  for (const nativePolicy of [undefined, restrictedNativePolicy]) {
+    const f = createRuntime();
+    const policy = nativePolicy !== undefined ? { nativePolicy } : {};
+    const first = await begin(f, policy);
+    const binding = await bind(f, first);
+    await f.bindings.endAttempt(first, { terminationConfirmed: true });
+    if (nativePolicy !== undefined) {
+      const before = structuredClone(f.get());
+      await assert.rejects(f.bindings.resolve(identity), /native tool policy/);
+      await assert.rejects(begin(f), /native tool policy/);
+      assert.deepEqual(f.get(), before);
+      await f.bindings.assertResultCurrent(first);
+    }
+    // Rejected transitions do not retire the original grant or prevent a
+    // later matching resume; absent-to-absent remains an ordinary resume.
+    assert.deepEqual(await f.bindings.resolve(identity, nativePolicy), binding);
+    const resumed = await begin(f, policy);
+    assert.equal(resumed.nativePolicy, nativePolicy);
+    assert.deepEqual(await bind(f, resumed), binding);
+    await f.bindings.endAttempt(resumed, { terminationConfirmed: true });
+    assert.deepEqual(await f.bindings.resolve(identity, nativePolicy), binding);
+    await f.bindings.assertResultCurrent(resumed);
+    assert.equal(Object.hasOwn(binding, "nativePolicy"), nativePolicy !== undefined);
+  }
+});
+
+test("malformed native policy metadata and mismatched grant records reject without repair", async () => {
+  const good = createRuntime();
+  const lease = await begin(good, { nativePolicy: restrictedNativePolicy });
+  await bind(good, lease);
+  const envelope = structuredClone(good.get().pluginExtensions!.antigravity) as Record<string, unknown>;
+  const binding = envelope.binding as Record<string, unknown>;
+  const active = envelope.activeAttempt as Record<string, unknown>;
+  const malformed = [
+    ...[null, "", " policy", 3, undefined].map((nativePolicy) => ({
+      ...envelope, binding: { ...binding, nativePolicy },
+    })),
+    { ...envelope, activeAttempt: { ...active, nativePolicy: widerNativePolicy } },
+  ];
+  for (const antigravity of malformed) {
+    const f = createRuntime();
+    f.get().pluginExtensions = { antigravity };
+    const before = structuredClone(f.get());
+    await assert.rejects(f.bindings.resolve(identity), /invalid ANTIGRAVITY/);
+    await assert.rejects(begin(f, { nativePolicy: restrictedNativePolicy }), /invalid ANTIGRAVITY/);
+    assert.deepEqual(f.get(), before);
+  }
+});
+
+test("native grant replacement revokes active and settled authority", async () => {
+  for (const settled of [false, true]) {
+    const f = createRuntime();
+    const lease = await begin(f, { nativePolicy: restrictedNativePolicy });
+    await bind(f, lease);
+    if (settled) await f.bindings.endAttempt(lease, { terminationConfirmed: true });
+    const envelope = f.get().pluginExtensions!.antigravity as {
+      binding: { nativePolicy: string };
+      activeAttempt: { nativePolicy: string };
+      lastSettledAttempt: { nativePolicy: string };
+    };
+    envelope.binding.nativePolicy = widerNativePolicy;
+    (settled ? envelope.lastSettledAttempt : envelope.activeAttempt).nativePolicy = widerNativePolicy;
+    if (settled) {
+      await assert.rejects(f.bindings.assertResultCurrent(lease), /delivery revoked/);
+    } else {
+      await assert.rejects(lease.assertCurrent(), /stale/);
+      const before = structuredClone(f.get());
+      await f.bindings.endAttempt(lease, { terminationConfirmed: true });
+      assert.deepEqual(f.get(), before);
+    }
+  }
+});
+
+test("a competing native-policy write cannot commit a stale compatible resume", async () => {
+  const f = createRuntime();
+  const first = await begin(f, { nativePolicy: restrictedNativePolicy });
+  await bind(f, first);
+  await f.bindings.endAttempt(first, { terminationConfirmed: true });
+  assert.equal((await f.bindings.resolve(identity, restrictedNativePolicy))?.nativePolicy, restrictedNativePolicy);
+  f.beforeCommit(() => {
+    const envelope = f.get().pluginExtensions!.antigravity as {
+      binding: { nativePolicy: string };
+      lastSettledAttempt: { nativePolicy: string };
+    };
+    envelope.binding.nativePolicy = widerNativePolicy;
+    envelope.lastSettledAttempt.nativePolicy = widerNativePolicy;
+  });
+  await assert.rejects(begin(f, { nativePolicy: restrictedNativePolicy }), /snapshot conflict/);
+  assert.equal((await f.bindings.resolve(identity, widerNativePolicy))?.nativePolicy, widerNativePolicy);
 });

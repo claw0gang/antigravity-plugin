@@ -2,10 +2,11 @@ import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { performance } from "node:perf_hooks";
+import { asRecord } from "./record.js";
 
 import { createInvocationScope, type InvocationScope } from "./cli/invocation-scope.js";
 import { resolveAntigravityPluginConfig, type AntigravityPluginConfig } from "./config.js";
-import { AgyInventoryError, AgyInventoryService } from "./inventory.js";
+import { AgyInventoryError, AgyInventoryService, MAX_INVENTORY_SCOPES, sameInventoryCoordinate } from "./inventory.js";
 import { MAX_MODEL_LIST_TIMEOUT_MS, type discoverAgyModels } from "./harness/model-catalog.js";
 import { observeAgyCatalogEffort } from "./harness/effort-probe.js";
 
@@ -31,11 +32,6 @@ export type AgyHostInventoryOptions = {
   observeEffort?: typeof observeAgyCatalogEffort;
 };
 
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : undefined;
-}
-
 /** Explicit configuration is a probe selection, not native membership or
  * model authorization. Prioritize primary/host-selected refs over allowlists
  * and fallbacks; the live inventory still decides which exact IDs exist. */
@@ -47,8 +43,9 @@ export function configuredAgyModelIds(config: unknown, selected: readonly string
     if (id && !id.endsWith("*")) ids.add(id);
   };
   const agents = asRecord(asRecord(config)?.agents);
-  const entries = [asRecord(agents?.defaults),
-    ...(Array.isArray(agents?.list) ? agents.list.map(asRecord) : [])];
+  const keyed = asRecord(agents?.entries);
+  const configured = keyed ? Object.values(keyed) : Array.isArray(agents?.list) ? agents.list : [];
+  const entries = [asRecord(agents?.defaults), ...configured.map(asRecord)];
   for (const entry of entries) {
     const model = entry?.model;
     add(typeof model === "string" ? model : asRecord(model)?.primary);
@@ -103,7 +100,7 @@ export class AgyHostInventoryOwner {
       this.generation += 1;
     }
     const generation = this.generation;
-    const observedConfig = structuredClone(config);
+    const observedConfig = this.configSnapshot;
     const observedEnv = { ...(ctx.env ?? process.env) };
     const scope = createInvocationScope({
       purpose: "inventory", command: config.command,
@@ -131,17 +128,13 @@ export class AgyHostInventoryOwner {
     // coordinates remain independently valid.
     for (let i = this.observedScopes.length - 1; i >= 0; i -= 1) {
       const previous = this.observedScopes[i]!;
-      const sameCoordinate = previous.command === scope.command && previous.cwd === scope.cwd &&
-        isDeepStrictEqual(previous.owner, scope.owner) &&
-        isDeepStrictEqual(previous.projectSelection, scope.projectSelection) &&
-        isDeepStrictEqual(previous.addDirs, scope.addDirs) && previous.nativeAgentSelection === scope.nativeAgentSelection;
-      if (sameCoordinate) {
+      if (sameInventoryCoordinate(previous, scope)) {
         if (!isDeepStrictEqual(previous.env, scope.env)) this.inventory.invalidate(previous);
         this.observedScopes.splice(i, 1);
       }
     }
     this.observedScopes.push(scope);
-    if (this.observedScopes.length > 64) this.observedScopes.shift();
+    if (this.observedScopes.length > MAX_INVENTORY_SCOPES) this.observedScopes.shift();
     return scope;
   }
 
@@ -189,7 +182,8 @@ export class AgyHostInventoryOwner {
     const env = { ...(ctx.env ?? process.env) };
     const cwd = resolve(ctx.workspaceDir ?? process.cwd());
     const fields = ["agentDir", "agentId", "agentRuntimeId", "authProfileId", "authProfileMode"] as const;
-    for (const scope of [...this.observedScopes].reverse()) {
+    for (let i = this.observedScopes.length - 1; i >= 0; i--) {
+      const scope = this.observedScopes[i]!;
       if (scope.owner.configGeneration !== String(this.generation) || scope.cwd !== cwd ||
           !isDeepStrictEqual(scope.env, env) || fields.some((key) => scope.owner[key] !== ctx[key])) continue;
       if (this.inventory.peek(scope, published)?.some((model) => model.id === ctx.modelId)) return { accountType: "unreported" };

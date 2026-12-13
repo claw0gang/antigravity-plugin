@@ -1,80 +1,67 @@
-# Antigravity Plugin for OpenClaw
+# Antigravity for OpenClaw
 
-Use Google Antigravity CLI (`agy`) models as OpenClaw agent runtimes.
+Run Google’s Antigravity CLI (`agy`) in a main chat or as an ordinary OpenClaw subagent. OpenClaw manages the chat and delivers the result. AGY handles sign-in, reasoning and tools on the Gateway host.
 
-The plugin exposes one provider and native harness, `antigravity`, through OpenClaw `AgentHarnessV2`. Models use `antigravity/<exact-native-model-id>` and come from live AGY discovery.
+## 1. Prepare AGY
 
-The registered harness runs fresh turns and resumes the exact stored AGY conversation using AGY's own authentication. The plugin does not identify accounts, inspect credentials or add a separate login flow. Source validation and native AGY/Gateway execution remain separate evidence.
+Use a trusted, single-user environment. AGY can read and change files and run commands. Review the [service terms and data handling](NOTICE.md) before granting access.
 
-> **Upstream-service notice:** this is an independent third-party integration. Google's [Antigravity Additional Terms](https://antigravity.google/terms) and [FAQ](https://antigravity.google/docs/faq), checked November 26, 2026, state that using third-party software, including OpenClaw, to access Antigravity with an individual Antigravity login/OAuth is prohibited and may result in suspension or termination. Do not use an individual/personal Antigravity account with this integration unless Google expressly authorizes that use. Enterprise and Google Cloud routes may be governed by separate terms; verify the agreement that applies to your deployment. Official ACP editor support does not establish authorization for this OpenClaw integration.
+Use a current [OpenClaw](https://docs.openclaw.ai/) and [install AGY](https://antigravity.google/docs/install/?tab=cli) on the Gateway host. Tested with OpenClaw 2026.12.6 and 2026.12.10 and AGY 1.5.30. As the **Gateway OS user**, run the following commands. Skip login if already signed in.
 
-## Requirements
-
-- OpenClaw plugin API / Gateway `>=2026.9.2`
-- Node.js `>=22.12.0`
-- `agy` installed, authenticated and available to the OpenClaw Gateway; the existing minimum is 1.1.28
-
-Built against OpenClaw SDK **2026.11.7**. Ordinary operation and native fresh, resume and reset were observed on OpenClaw **2026.11.8** with AGY **1.5.17**. The support floors remain unchanged.
-
-## Prepare AGY
-
-Install AGY using the [official instructions](https://antigravity.google/docs/getting-started/) and authenticate with a permitted account in the environment used by the OpenClaw Gateway.
-
-Create a dedicated local AGY project for OpenClaw. In AGY 1.5.0 or later, launch `agy`, open `/projects`, create a project named OpenClaw, and select its folders. Alternatively, `agy --new-project` creates a new project on startup. Use AGY's project interface to configure the resource roots to contain each intended OpenClaw agent workspace. Add only the folders needed. See [AGY projects](https://antigravity.google/docs/cli/projects/).
-
-Obtain the exact local AGY project ID, not its display name or a Google Cloud billing project ID. Use the native project details where the installed CLI exposes the ID. On standard local installations, project metadata has historically been stored at `~/.gemini/config/projects/<project-id>.json`; if necessary, check only the newly created project's own metadata and match its name and resource roots to the filename ID. If the layout differs, use the installed CLI's help rather than guessing. Confirm the selection with `agy --project=YOUR-AGY-PROJECT-ID`. Keep the actual project ID and metadata private.
-
-For example, a resource root of `/home/user/.openclaw/workspace` contains an agent workspace at `/home/user/.openclaw/workspace/main`. Replace these synthetic paths with your intended workspace paths. Set the exact ID in `plugins.entries.antigravity.config.project` in `openclaw.json`. Neither `newProject: true` nor `addDirs` replaces the required project binding. Keep the configuration persistent.
-
-Check AGY first:
-
-```bash
+```sh
 agy --version
-agy models --output-format json
+agy login
+agy
 ```
 
-## Install
+In AGY, open `/projects`. Create a dedicated local [project](https://antigravity.google/docs/projects/?tab=cli), add your OpenClaw agent’s workspace folder and copy the project ID. Exit AGY. Keep credentials in AGY.
 
-From ClawHub:
+## 2. Install or upgrade
 
-```bash
-openclaw plugins install clawhub:@claw0gang/antigravity@0.3.4 --accept-capabilities
+Review the [capabilities and installation checks](docs/USER-GUIDE.md#installation-checks) before using `--accept-capabilities`. Choose one path on the Gateway host.
+
+**New install** — Install the current ClawHub release.
+
+```sh
+openclaw plugins install clawhub:@claw0gang/antigravity --accept-capabilities
 ```
 
-If already installed but disabled:
+**Upgrade from 0.3.4** — Back up your configuration, let active runs finish and stop the Gateway through its service manager (`openclaw gateway stop` for a CLI-managed service). Keep your settings. Do not uninstall.
 
-```bash
-openclaw plugins enable antigravity --accept-capabilities
-```
+- The 0.3.4 instructions pinned `@0.3.4`. Updating by ID can keep that pin. To replace it with an exact 0.3.5 pin, use the following command. Here `--force` allows replacement of the installed plugin. Security checks still apply.
 
-## Recommended configuration
+  ```sh
+  openclaw plugins install clawhub:@claw0gang/antigravity@0.3.5 --force --accept-capabilities
+  ```
 
-For normal workspace-editing agents:
+- For an **unpinned** ClawHub install, preview the update and run the second command only if the target is the version you want. If the preview keeps the old pin, use the exact replacement command above.
+
+  ```sh
+  openclaw plugins update antigravity --dry-run
+  openclaw plugins update antigravity --accept-capabilities
+  ```
+
+Run `openclaw plugins inspect antigravity` and confirm the intended version and ClawHub source. Check that your project and existing allowlists are intact before continuing.
+
+## 3. Route your agent to AGY
+
+Merge these fields into the active `openclaw.json`. Replace the project ID and use your agent’s ID in place of `main` if different. Keep other entries and settings. If you use `plugins.allow`, include `antigravity`. If a model allowlist applies, it must permit the selected ID. **Allowing a model alone does not select the runtime.** Set the mapping on the agent even if the model already appears in the picker.
 
 ```json5
 {
   plugins: {
-    allow: ["antigravity"],
     entries: {
       antigravity: {
         enabled: true,
-        config: {
-          command: "agy",
-          printTimeout: "30m",
-          sandbox: true,
-          dangerouslySkipPermissions: false,
-          mode: "accept-edits",
-          project: "YOUR-AGY-PROJECT-ID",
-        },
+        config: { project: "YOUR-AGY-PROJECT-ID" },
       },
     },
   },
-
   agents: {
-    defaults: {
-      models: {
-        "antigravity/*": {
-          agentRuntime: { id: "antigravity" },
+    entries: {
+      main: {
+        models: {
+          "antigravity/*": { agentRuntime: { id: "antigravity" } },
         },
       },
     },
@@ -82,85 +69,17 @@ For normal workspace-editing agents:
 }
 ```
 
-The exact `project` ID is required for native execution. Merge the configuration into your existing `openclaw.json`. AGY owns authentication and project access; resume uses the exact bound native conversation and model.
+Run `openclaw config validate` before starting or reloading. If the plugin is disabled, run `openclaw plugins enable antigravity --accept-capabilities`. Start a stopped Gateway through its service manager (`openclaw gateway start` for a CLI-managed service). A running Gateway normally applies installation directly. Then check readiness and the model list.
 
-This configuration is persistent. You do **not** reconfigure the plugin when selecting a different `antigravity/*` model for a task or subagent.
-
-The plugin defaults to explicit `mode: "accept-edits"`; it does not inherit AGY auto or orchestrator selection. For planning-only workloads, use `mode: "plan"`. Keep `dangerouslySkipPermissions: false` for normal operation.
-
-## Models
-
-Refresh the live native model inventory:
-
-```bash
-openclaw models list --provider antigravity --refresh
+```sh
+openclaw antigravity doctor
+openclaw models list --agent main --provider antigravity --refresh
 ```
 
-Use the exact IDs returned, for example:
+## 4. Try a chat
 
-```text
-antigravity/gemini-3.8-flash-low
-antigravity/gemini-3.8-flash-medium
-antigravity/gemini-3.8-flash-high
-```
+- **Main chat** — In Control UI, open **New session**, choose **main** and select an available model such as `antigravity/gemini-4-hydrogen-medium`. Leave thinking at **Off** to keep the model’s native effort. Send “Remember amber for this chat.” Then ask “What color did I give you?” in the same chat.
+- **Subagent** — In a separate chat with an OpenClaw parent that can delegate, ask “Spawn one ordinary subagent using antigravity/gemini-4-hydrogen-medium. Ask it for a fruit, wait for completion and relay the answer. Keep the child for follow-up.” Then ask the parent to have that same child describe its fruit. Substitute an exact live model ID if needed.
+- **Quota** — As a Gateway admin, send `/agyusage` alone in a private Control UI chat. It uses no model turn and the result stays in chat history. Alternatively run `openclaw antigravity usage` locally. Shared Usage and status views omit AGY quota.
 
-The examples are illustrative, not a static catalog. Select an ID actually returned for the current native account. The plugin preserves exact model selection and does not silently switch to another effort/model.
-
-On supported modern hosts the native thinking selector exposes verified model-specific levels. Native selection (`off`) preserves the selected model, not zero reasoning. Supported overrides use invocation-level `--effort`; unsupported overrides are rejected. Reset or start a new session before changing a bound model variant.
-
-A successful inventory establishes current native discovery, not whether AGY authenticated with OAuth, an API key or another native method. Authentication remains owned by AGY; the plugin does not import or rewrite its credentials.
-
-## Subagents
-
-Use OpenClaw's normal subagent flow:
-
-```text
-sessions_spawn(model="antigravity/gemini-3.8-flash-low", ...)
-```
-
-OpenClaw owns spawning, lifecycle and completion delivery. AGY owns the child model execution and native tools.
-
-For AGY native file tools, agents should use **absolute paths inside the authorized OpenClaw workspace / AGY project scope**. This is a tool-call rule, not a per-task configuration step.
-
-## Full manual
-
-See **[docs/USER-GUIDE.md](docs/USER-GUIDE.md)** for:
-
-- every plugin configuration field;
-- AGY project/workspace binding;
-- execution modes and permissions;
-- main-agent and subagent usage;
-- native tools and file paths;
-- sessions, image limitations and older configuration handling;
-- verification and troubleshooting.
-
-Also see:
-
-- [examples/openclaw.json5](examples/openclaw.json5)
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
-- [docs/BUILD.md](docs/BUILD.md)
-- [docs/QUALIFICATION.md](docs/QUALIFICATION.md)
-
-## Runtime boundary
-
-```text
-OpenClaw session
-  -> antigravity/* AgentHarnessV2
-  -> agy
-  -> AGY model + native tools
-  -> OpenClaw completion
-```
-
-OpenClaw owns orchestration, agents, sessions and subagents. AGY owns authentication, projects, conversations, model execution and native tool permissions.
-
-The native harness uses AGY's own authentication and endpoint. Authored OpenClaw endpoint overrides, selected OpenClaw credential profiles and host-owned execution requirements are rejected when this runtime cannot preserve them.
-
-When upgrading, remove obsolete generic CLI backend configuration, select a live `antigravity/*` model, and start a new session or use a supported reset for incompatible old bindings. There is no automatic fallback or prefix-based session migration.
-
-The native harness uses bounded, text-only stream-json transport.
-
-## License and third-party notice
-
-MIT for this plugin's source code. Third-party software and services remain under their own terms.
-
-Public project: https://github.com/claw0gang/antigravity-plugin
+If the picker is empty, wait briefly and refresh. See the [user guide](docs/USER-GUIDE.md) for policy limits, file delivery and troubleshooting, the [configuration example](examples/openclaw.json5) and [0.3.5 release notes](RELEASE-NOTES.md).

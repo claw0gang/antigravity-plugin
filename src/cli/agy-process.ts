@@ -85,14 +85,24 @@ function boundedTail(text: string, limit: number): string {
 }
 
 function diagnosticRedactor(env: Readonly<NodeJS.ProcessEnv>): (value: string) => string {
-  const sensitiveValues = Object.entries(env)
-    .filter(([key, value]) => /token|password|secret|credential|api.?key|authorization/i.test(key) &&
-      typeof value === "string" && value.length >= 4)
-    .map(([, value]) => value as string).sort((a, b) => b.length - a.length);
-  return (value) => {
-    let redacted = value.replace(/\bBearer\s+[^\s]+/gi, "Bearer [redacted]");
-    for (const secret of sensitiveValues) redacted = redacted.split(secret).join("[redacted]");
-    return redacted;
+  // Never wait for a second line to match a credential. It may arrive after a
+  // callback, be withheld for size, or fall outside the retained tail.
+  const fragments = new Set<string>();
+  for (const [key, value] of Object.entries(env)) {
+    if (!/token|password|secret|credential|api.?key|authorization/i.test(key) || !value || value.length < 4) continue;
+    const parts = value.split(/\r?\n/).filter(Boolean);
+    if (!parts.length) return () => "[redacted]";
+    for (const part of parts) fragments.add(part);
+  }
+  let pendingBearer = false;
+  return (line) => {
+    const continuation = pendingBearer && /\S/.test(line);
+    if (!pendingBearer || continuation) pendingBearer = /\bBearer\s*$/i.test(line);
+    if (continuation) return "[redacted]";
+    for (const fragment of fragments) {
+      if (line.includes(fragment)) return "[redacted]";
+    }
+    return line.replace(/\bBearer\s+\S+/gi, "Bearer [redacted]");
   };
 }
 
@@ -194,10 +204,11 @@ async function runBoundedProcess(
   const lifecycle = new AbortController();
   let settled = false;
   let fatal: AgyProcessError | undefined;
-  let stderrRaw = "";
+  let stderr = "";
   let stdout = "";
   let warningWindow = "";
-  let stderrDeliveryBuffer = "";
+  let pendingDiagnostic = "";
+  let oversized = false;
   let totalBytes = 0;
   let queuedBytes = 0;
   let streamsClosed = false;
@@ -290,7 +301,7 @@ async function runBoundedProcess(
           if (stream) await stream.consume(entry.text, context);
           else if (options.onStdout) await boundedCallback((ctx) => options.onStdout!(entry.text, ctx), context);
         } else if (options.onStderr) {
-          await boundedCallback((ctx) => options.onStderr!(redact(entry.text), ctx), context);
+          await boundedCallback((ctx) => options.onStderr!(entry.text, ctx), context);
         }
       }
     })().catch((error) => fail(error, "callback")).finally(() => {
@@ -309,6 +320,32 @@ async function runBoundedProcess(
     queuedBytes += bytes;
     pump();
   };
+  // Redact before truncation. A suffix of an oversized line can contain part of a secret.
+  const diagnostics = (text: string, flush = false): void => {
+    const lines = text.split("\n");
+    const last = lines.pop()!;
+    let output = "";
+    const append = (part: string, complete: boolean) => {
+      pendingDiagnostic += part;
+      oversized ||= Buffer.byteLength(pendingDiagnostic) > AGY_PROCESS_LIMITS.stderrBytes;
+      // Keep only enough suffix to detect a dangling Bearer prefix on discarded lines.
+      if (oversized) pendingDiagnostic = pendingDiagnostic.replace(/\s+/g, " ").slice(-8);
+      if (!complete) return;
+      const safe = redact(pendingDiagnostic);
+      output += oversized ? "[oversized AGY diagnostic withheld]" : safe;
+      pendingDiagnostic = "";
+      oversized = false;
+    };
+    for (const line of lines) {
+      append(line, true);
+      output += "\n";
+    }
+    if (last || (flush && (pendingDiagnostic || oversized))) append(last, flush);
+    if (output) {
+      stderr = boundedTail(stderr + output, AGY_PROCESS_LIMITS.stderrBytes);
+      if (options.onStderr) enqueue("stderr", output);
+    }
+  };
   const receive = (channel: "stdout" | "stderr", buffer: Buffer): void => {
     try {
       totalBytes += buffer.length;
@@ -319,23 +356,19 @@ async function runBoundedProcess(
       }
       const text = (channel === "stdout" ? stdoutDecoder : stderrDecoder).write(buffer);
       if (channel === "stderr") {
-        stderrRaw = boundedTail(stderrRaw + text, AGY_PROCESS_LIMITS.stderrBytes);
-        warningWindow = boundedTail(warningWindow + text, 4_096);
+        warningWindow += text;
         if (/\b(?:timed[ -]?out|timeout\s+(?:reached|exceeded)|deadline\s+exceeded|execution\s+timeout)\b/i.test(warningWindow)) {
           evidence.terminal.nativeTimeout = true;
         }
         if (/\b(?:warning|warn|error|fatal|truncated|truncation)\b[: ]/i.test(warningWindow)) {
           evidence.terminal.nativeCriticalWarning = true;
         }
-        // Deliver complete diagnostic lines so split credential values are redacted together.
-        stderrDeliveryBuffer = boundedTail(stderrDeliveryBuffer + text, AGY_PROCESS_LIMITS.stderrBytes);
-        const lineEnd = stderrDeliveryBuffer.lastIndexOf("\n");
-        if (lineEnd >= 0) {
-          enqueue("stderr", redact(stderrDeliveryBuffer.slice(0, lineEnd + 1)));
-          stderrDeliveryBuffer = stderrDeliveryBuffer.slice(lineEnd + 1);
-        }
-      } else if (!stream) stdout += text;
-      if (channel === "stdout") enqueue(channel, text);
+        warningWindow = boundedTail(warningWindow, 4_096);
+        diagnostics(text);
+      } else {
+        if (!stream) stdout += text;
+        if (stream || options.onStdout) enqueue(channel, text);
+      }
     } catch (error) { fail(error); }
   };
   child.stdout!.on("data", (buffer: Buffer) => receive("stdout", buffer));
@@ -372,11 +405,8 @@ async function runBoundedProcess(
     streamsClosed = true;
     const outTail = stdoutDecoder.end();
     if (!stream) stdout += outTail;
-    enqueue("stdout", outTail);
-    const errTail = stderrDecoder.end();
-    stderrRaw = boundedTail(stderrRaw + errTail, AGY_PROCESS_LIMITS.stderrBytes);
-    enqueue("stderr", redact(stderrDeliveryBuffer + errTail));
-    stderrDeliveryBuffer = "";
+    if (stream || options.onStdout) enqueue("stdout", outTail);
+    diagnostics(stderrDecoder.end(), true);
   });
   const abort = (): void => fail(new AgyProcessError("aborted", "AGY process was aborted"));
   scope.signal?.addEventListener("abort", abort, { once: true });
@@ -417,9 +447,9 @@ async function runBoundedProcess(
     }
     evidence.termination.cleanupComplete = groupClean && streamsClosed && !forcedPipeClose && !pumping && queue.length === 0 && !ownerCheck;
     if (!groupClean) fail(new AgyProcessError("cleanup", "AGY process group termination could not be established"));
-    if (fatal) throw new AgyProcessError(fatal.kind, fatal.message, { cause: fatal.cause, stderr: redact(stderrRaw), evidence });
-    if (exitCode === null) throw new AgyProcessError("process_terminal_mismatch", `AGY process ended without numeric exit${exitSignal ? ` (${exitSignal})` : ""}`, { stderr: redact(stderrRaw), evidence });
-    return { exitCode, stdout, stderr: redact(stderrRaw), evidence: snapshotAttemptEvidence(evidence) };
+    if (fatal) throw new AgyProcessError(fatal.kind, fatal.message, { cause: fatal.cause, stderr, evidence });
+    if (exitCode === null) throw new AgyProcessError("process_terminal_mismatch", `AGY process ended without numeric exit${exitSignal ? ` (${exitSignal})` : ""}`, { stderr, evidence });
+    return { exitCode, stdout, stderr, evidence: snapshotAttemptEvidence(evidence) };
   } finally {
     settled = true;
     lifecycle.abort();
@@ -460,7 +490,9 @@ export async function runAgyStreamProcess(options: RunAgyStreamProcessOptions): 
       if (event.result.finished_reason === "print_timeout") evidence.terminal.nativeTimeout = true;
       evidence.terminal.deniedActions = event.result.denied_actions?.length ?? 0;
     }
-    if (options.onEvent) {
+    // A startup refusal has no conversation authority. Retain its observation
+    // but do not dispatch it to the initialized runtime callback/binding path.
+    if (options.onEvent && !(event.event === "result" && event.result.conversation_id === "")) {
       await boundedCallback((ctx) => options.onEvent!(event, ctx), context);
     }
   };
@@ -483,6 +515,17 @@ export async function runAgyStreamProcess(options: RunAgyStreamProcessOptions): 
       },
     });
     retainedStderr = result.stderr;
+    const startupFailure = accumulator.finalizeStartupFailure();
+    if (startupFailure) {
+      if (result.exitCode === 0) {
+        throw new AgyProcessError("process_terminal_mismatch", "AGY startup ERROR contradicts process exit zero");
+      }
+      // Only the fixed category is propagated; stderr may name a private carrier.
+      retainedStderr = "";
+      evidence.terminal.protocolComplete = true;
+      evidence.terminal.nativeStartupError = startupFailure.error === "unknown agent" ? "unknown_agent" : "other";
+      throw new AgyProcessError("protocol", "AGY reported a native startup failure");
+    }
     let snapshot: AgyStreamSnapshot;
     try { snapshot = accumulator.finalize(); }
     catch (cause) { throw new AgyProcessError("protocol", "AGY stream did not complete its required terminal contract", { cause }); }

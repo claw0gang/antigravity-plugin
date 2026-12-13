@@ -1,4 +1,5 @@
 import * as harnessSdk from "openclaw/plugin-sdk/agent-harness-runtime";
+import { asRecord } from "../record.js";
 
 import type { AgentHarnessAttemptParamsV2, AgentMessage } from "./types.js";
 
@@ -11,6 +12,8 @@ export type OpenClawTranscriptAppendParams = Readonly<{
   storePath: string;
   config?: unknown;
   idempotencyLookup: "scan";
+  runId: string;
+  preparation: { source: AgentHarnessAttemptParamsV2["hostCapabilities"]["assertActive"] };
   message: AgentMessage & { idempotencyKey?: string };
   parentId?: string;
 }>;
@@ -43,12 +46,6 @@ export type OpenClawTranscriptRuntime = Readonly<{
 
 const transcriptRuntimeSpecifier: string = "openclaw/plugin-sdk/session-transcript-runtime";
 let transcriptRuntimePromise: Promise<OpenClawTranscriptRuntime> | undefined;
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
 
 /**
  * Run the host's canonical before-message-write projection without making the
@@ -86,9 +83,10 @@ export function prepareOpenClawAssistantTranscriptMessage(params: {
 
 export async function loadOpenClawTranscriptRuntime(): Promise<OpenClawTranscriptRuntime> {
   transcriptRuntimePromise ??= (async () => {
-    // OpenClaw 2026.9.x exposes this public JS runtime subpath without shipping
-    // its declaration file. Keep compile-time knowledge structural and validate
-    // exactly the runtime functions/results ANTIGRAVITY consumes.
+    // 2026.12.2 documents these operations for native harnesses, but classifies
+    // their JS subpath as private-local. The public context-engine facade is
+    // read-only. Retain the existing exact writer until OpenClaw exports it for
+    // external harnesses; a display message cannot prove an assistant append.
     const loaded = asRecord((await import(transcriptRuntimeSpecifier)) as unknown);
     const append = loaded?.appendSessionTranscriptMessageByIdentityStrict;
     const publish = loaded?.publishSessionTranscriptUpdateByIdentity;

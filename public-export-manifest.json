@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceTreeSha256": "4ae701105caa180bee45e298d58d86c4d676529f983ff640cc3b71ad1ef3b65f",
+  "sourceTreeSha256": "4e14bc2684096644177036e3021f0243bb9c0935a280ae469ff310194c1469aa",
   "files": [
     [
       ".gitignore",
@@ -12,75 +12,75 @@
     ],
     [
       "NOTICE.md",
-      "0ae66e8b74c76b7054fccc0389474955e6e5c6059f822c4eafa8a77e67a55f5f"
+      "79a210baef583ebed2ae6de56c208f600da9e925d5a2fd9ab33e5377ae1394e9"
     ],
     [
       "README.md",
-      "8cad8d39606354a71c759d646e07c8071d08f90cb9a9e873307c7c66f4dc3fc8"
+      "d1ac815838d82ae3b8747db44f9b262458c0192022f0da6cd80c1300eedf151c"
     ],
     [
       "RELEASE-NOTES.md",
-      "1e5ebec0ca831189246cb65c55104f3ef1621daf007bbe2435934787e1da9528"
+      "5463be08fb643d284b6e2444d0adbda8a88255e4e025b7cbf79712499b67e6f2"
     ],
     [
       "build-toolchain.json",
-      "588b9b09762dd9ec8ba714d3e71199dedb3f6077162320e47ced0ca1c9cb9218"
+      "489fd00416c9bda0cc981194e9f0c21c962323397ffadf94e89b84a4dd0528e2"
     ],
     [
       "docs/ARCHITECTURE.md",
-      "3c9aa230ec43fa8315c191d9ba323bf8eeeb6e9c2ec8a780d600a852960b0371"
+      "823bb752fa4c1bf09537880493ce39dcc20fa684f712c01bcd8591d5698cf170"
     ],
     [
       "docs/BUILD.md",
-      "31945742744fd7aeaffcfe06fec55a833c5a1aef41b3b922893123c6d7794589"
+      "a4671a7b676de558bbb44dc7ae7c085b0b782fccfbf9dd8a2b60f008d2737508"
     ],
     [
       "docs/QUALIFICATION.md",
-      "45e5a98089ecbdf438b1cd607ad90f6aa36b21f2c04fe9c9fa9c679c24d12b8f"
+      "49b3aad9d9114f55f09074296f29b6e522536bae184ca054d4152d8dadae4bea"
     ],
     [
       "docs/USER-GUIDE.md",
-      "dfc07a64ed3671a1a0de4c6f974e2f20f4d7c86ec072898bb59397435d7e257b"
+      "dae5cb4c4166a53318cacabbf2deb92096ee90d1fb4312fe8b93d523a7dda21e"
     ],
     [
       "examples/openclaw.json5",
-      "6ae200b8f85b26b019163471ed5b26d70d4128064b4e36162e4eec3e1d0d814d"
+      "6cb588efa54227e4c51be4874c29d78b6db6760c52623fda68b7bc3b58a4382e"
     ],
     [
       "openclaw.plugin.json",
-      "a33b8920d094f37787adf69b062a43421428049ade0af52815510a4a5964f96a"
+      "91ee689696386b20d19a7c37c1d72df0e8f02bf8bc37098b0ab3151701e3d484"
     ],
     [
       "package-lock.json",
-      "34636471309ee363dc1ed95237de8651e3fa2c39623ab86eaca47919264878df"
+      "02eef709b97faae36af27db2478a151b40877740fd7d6d8b902a1ae7e7390f12"
     ],
     [
       "package.json",
-      "dd407a1c836e11331c438b3f612919d4f3ca87e9af801b24a0a1840c53d42304"
+      "9b1eba6dd0894edcc305cae2de63e4f08db7cccf932df69e7c8cf6bd6710048a"
     ],
     [
       "public-export.json",
-      "cf0d77f59ee5d187b1aa3d663ca5f93554822fa45e83abd3ae9c3e3d3d13e3f9"
+      "1dc0ee6176dd40ba90293d277ad522f7002b7e056ab04bd79d5d53ca3af3d6e4"
     ],
     [
       "skills/antigravity-plugin/SKILL.md",
-      "a34a95996f17d3b4cbdb2b6b9c8c3a779632b7e48e96f0399d470b4425fa4e05"
+      "5a122636bb69062b60aaa1c73deee7c92a16f4385ac100ac233a67a76dd81ffb"
     ],
     [
       "src/cli/agy-process.ts",
-      "ee8ce3c685736c81fda8b46095c3e71233d55e91f6e45405437c992ea179b6e1"
+      "cf67b61969bab8986c66886e1c12c3972397abc0157bddf2ac974b50dc61fc36"
     ],
     [
       "src/cli/args.ts",
-      "aa9ae1349ef3c575e84765427aa519457d582c0ccb0f70c241044bd90a6a1470"
+      "35aff21c500c0d06d0db42286f9a87e6e3d13e072588d22d6740be7667925028"
     ],
     [
       "src/cli/attempt-evidence.ts",
-      "8be1a52de30a7802b40bfa795a02f0fed63c116c903afdb5ef3a9d1f26152871"
+      "1e01c5acbbe17d4be01731641a139877aceea0ae83de3a71d16d562999f6afa8"
     ],
     [
       "src/cli/capability-preflight.ts",
-      "94c275e4a0ae82327870ffb138b49cc196499c11e4edf16de8581993bb8f08b5"
+      "82d1ce3882a8ddabf230f2aa3be219a5d971c27deb01f09e6c10296909e143a5"
     ],
     [
       "src/cli/invocation-scope.ts",
@@ -88,23 +88,23 @@
     ],
     [
       "src/config.ts",
-      "e7984ee6bf2d74c6e56b3714bedca8ecd7a126211409d714ed9c5f45cf99b2d5"
+      "2082a43c2be1955ee8844726618d55db0539cedf9126bf9c8579247c4e523efc"
     ],
     [
       "src/harness/context-projection.ts",
-      "5c9ed6033ee5522a9815cf5fd76885c3a5ac91ca24e0d70a1f17a5620cf30918"
+      "69b159afac40987d898428342cdac3a74234ebccee3e5f55cdbfe0d352faaa7d"
     ],
     [
       "src/harness/diagnostics.ts",
-      "a7102b535691a4cfc74f87515bc183537c43abbcf4213a339a845bdcdf4cacb1"
+      "d4223874dc62f18228619aa12ec23e8ac7f922fbbb94005d7f43af60adae8d43"
     ],
     [
       "src/harness/effort-probe.ts",
-      "18cb892ff22cd894093dd78393079d5c0564c60a3430c481b6c2cf8e08833751"
+      "c328fdf4f45d887e5c2727b78386163cee84e4bca52464648acd818291408d49"
     ],
     [
       "src/harness/harness.ts",
-      "07f108a5abee57a99aac805690f7842eca5c22f808829af33f188c5446b12e98"
+      "a123ec5985657ad513f8dd1a99cf218230dcd8999bf88109131213af8fd59c2a"
     ],
     [
       "src/harness/host-contracts.ts",
@@ -116,15 +116,15 @@
     ],
     [
       "src/harness/model-capabilities.ts",
-      "f6be628343b310eb31d57022bafc39f0ad81bd3d76a381165f49f1a7188d9a31"
+      "9aff68ee6abb5e62da6950c2d22935b35fd74109610b37c6f807bda7e9463487"
     ],
     [
       "src/harness/model-catalog.ts",
-      "030afb0f9644f6338d55c5aa72fc33613da0286d2b8822efd046e412a92eb6e8"
+      "2a2aa794c6e43ae569b689cec1e334d5f0ea644ffa3b924b01a03f94fe15fe11"
     ],
     [
       "src/harness/native-agent-carrier.ts",
-      "f68da50e8ea52c8d44503df1ff9b81a9c922121cf387b0b3635ca4c23c3d31c5"
+      "f6e358f7af0714d72852a80352493924e74063fbced83954cbf2c05d4b9f898a"
     ],
     [
       "src/harness/preview.ts",
@@ -132,31 +132,35 @@
     ],
     [
       "src/harness/result.ts",
-      "b96cf5d6a05b0ace4ddec79594d9a764e9767b3f8880a1413b14dbda2f928b4a"
+      "ece0c66de9cc2a4a68a4a81bccef5d15108cc5e7f66f83eab30e96986cbd0590"
     ],
     [
       "src/harness/run-attempt.ts",
-      "4b71660b5e905ff458420d82e82bbd09942d79ee111cbb4d530f9191e88687e1"
+      "d63b35ff81cc8bbaf819ddd778f62a228fb64a1e637c7e2c2f1e1ef4f3b73cf0"
     ],
     [
       "src/harness/session-bindings.ts",
-      "d7a39480b922b2555c8c6ec71941a67b39921d0e37bcff6588b2d3ab4dacefda"
+      "11385c634fbbfdf8a5343cd7e5811ae32f872ea5f97661bea168a5f4008a7163"
     ],
     [
       "src/harness/tool-policy.ts",
-      "8ba2caa0aa8ff16bb889e714136cb89225764e32eec9f875bc5d5ef6bb77d72a"
+      "2b1bcbb4cc606342e8eadebc9c79cc02813f2c0bdd6a27ba4c54459d219279e4"
+    ],
+    [
+      "src/harness/tool-progress.ts",
+      "d982ee7a1e63313c22c02a1dd9ecec37a0247836af2d1b52eb1fd0d2100bdd77"
     ],
     [
       "src/harness/transcript-result.ts",
-      "69959635f8bde6308ee7334ff5ca2b59c7857d5ec3b2c5847738fd47cbacc538"
+      "cad0207798ed2aa2ee54ad6e2bd5b32e3b9167ca759c9908ad1324cd3c7f0fb0"
     ],
     [
       "src/host/attempt.ts",
-      "0c17ddc0728e06204eac176c499be32fe41fc6260b10f005927022b3534a23a3"
+      "9a5a4948af76dcf1e082f8e49aa592f4277a5e5d974c729c13e8f164924e22ec"
     ],
     [
       "src/host/compatibility.ts",
-      "45feb17655806ce751045b67964d3f26385d64f06597f472138df2c833075e10"
+      "6c5dde81f6000541f083bfbf11e5f9078aa2793c28f6a2bff13c81cac1f377f1"
     ],
     [
       "src/host/contracts.ts",
@@ -172,7 +176,7 @@
     ],
     [
       "src/host/session-runtime.ts",
-      "f177df301335b70552a756173e451b75651d0c7d22952cc7b7523377e0eb3fb2"
+      "af701ee4c801f4159d08b12094ea3b55a56a5caa22a0a53f83ee51dd5058ad1c"
     ],
     [
       "src/host/terminal.ts",
@@ -180,7 +184,7 @@
     ],
     [
       "src/host/transcript.ts",
-      "dcff5aef656d67bec6d5454d7fd23a8886c2e53cc933f8e904b8185b4fbf1445"
+      "fc6a45a6ff9a9382ef8785a80c88ba3e224afdb0db93cc3db19b0546d1caa109"
     ],
     [
       "src/host/types.ts",
@@ -188,19 +192,19 @@
     ],
     [
       "src/index.ts",
-      "c3884da88e8720ab4c7040ffd0711e5de444ab390b6457b6f0d422c84185587c"
+      "45d9f613f8d9d2d5eb6f067fefc648735099406af691ecdd22780a0c0e6b2063"
     ],
     [
       "src/inventory-scope.ts",
-      "37637af13c7f05a10933694395a8aeae5d2e1b156e45ae7e446df286e1cdbc0d"
+      "ada701aadfcb90e8f8c535d541542a05023ec7432af5720120239c0f5ec5f331"
     ],
     [
       "src/inventory.ts",
-      "1de51303b62f3ce5d10cf285e8ff111c70a8ebbd12d6f7742fc47f8e0a10975d"
+      "66d772259f429fbe5c6abc8ce36b3cf79b036d69bc888d239713938ab4afab30"
     ],
     [
       "src/protocol/agy-stream.ts",
-      "b9ceb4f07cc2c9be059b1bd5f0d3c959fcf6962e81602cdebf3a059cb8ebfd75"
+      "2b34095a4ad36421f7d8de0045cf75c1a78dfc98a3fc998ec70d2618c97458bc"
     ],
     [
       "src/provider-discovery.ts",
@@ -208,7 +212,23 @@
     ],
     [
       "src/provider.ts",
-      "9bef152826a9e92458a63630d7eb809d5028bd3215582123ee053e58b680fa1d"
+      "238f8d30c0420ce92bcf8aff5b210eb7c66419b0c8d09d1fc1e424e42903ff31"
+    ],
+    [
+      "src/readiness.ts",
+      "ac0eb139787b7388bb6979dd96d77e8321264a43370b34f865d281c520a8dda8"
+    ],
+    [
+      "src/record.ts",
+      "a6e8985d302b048840c95aa311f651bda052b03a7e878756386dc450416db9ac"
+    ],
+    [
+      "src/usage-cli.ts",
+      "49ca1f4e2bf0684dbf2e999d1082fb78f67a917b353ae0053e446d98b08416e0"
+    ],
+    [
+      "src/usage.ts",
+      "a92f3aa3ae403eb085fd08ed659ce13ec2f2c2e00e2a948b3200dbe27385eb7b"
     ],
     [
       "tests/accounting-evidence.test.ts",
@@ -220,15 +240,15 @@
     ],
     [
       "tests/agy-process-regressions.test.ts",
-      "4dec3d66dec85cfc96ffe4ff148eb2e92ee5e9b4962844aa17aa2dacfb87554b"
+      "5dab34c4711348db0f8eb9a6f4cdc714f182fa51bdec474f2f9726114463a136"
     ],
     [
       "tests/agy-process.test.ts",
-      "bfa89860a6de8fac466e860c5b8bed57807add0cb1c3f5a9ba9714ac8aa4aabe"
+      "3fcf1300b23183d6a32f4251f46e9d40af1b675dcea363e5fe44c523699e0239"
     ],
     [
       "tests/agy-stream.test.ts",
-      "74b3842a5ade6f375cdd67b6b2c5b21d5fd4a03727944b0cbca7bf9aea1cae9a"
+      "ad6c87c2d5cd0108e4079926e33b75abc698481eedd0a656f9d67bde08da08ba"
     ],
     [
       "tests/agy-system-message.test.ts",
@@ -236,27 +256,27 @@
     ],
     [
       "tests/args.test.ts",
-      "27e62742ea461d2bb29a992a47962d9693e828f23688e612d74dffc3e1126ef7"
+      "e3051cfb309072b828c9e0a8e3512ed34c09b4991cdfbcbd04d4f073c8b03bc4"
     ],
     [
       "tests/attempt-safety.test.ts",
-      "39289cfa8b634f462a2d6d3740ae0d3391e827362d7fde916d239c6d1d630519"
+      "f8555e1e0aecc5022d4d9137a2153646c7cd5debe3ecb4ac97e3267d2ef846d8"
     ],
     [
       "tests/build-export.test.mjs",
-      "0363dcb6c0ac568a57a542b0e8e5a9e319f13a6fcc42b53330a18ed356566d44"
+      "cbfb31baaf0079f87fc6f8f8fae2ea7017bef169e3427a3bb83adbf96d9f399c"
     ],
     [
       "tests/capability-preflight.test.ts",
-      "ccdd7c09e70bf14450a851f8541df876332b509ebfbe5c834aacb5579a179f0c"
+      "2e6cf7eae11db1273c4d21c90e80b2968aa69c3b322350d0b2fb072f6f3434ab"
     ],
     [
       "tests/catalog-projection.test.ts",
-      "981be9f377d930e586a69c667d00d3a7711602f7220cc4c9d4319fc071a26360"
+      "089a95aba0ffb683bc7234e0deb09ea7a95cd24420181e8fa2df6312d71df444"
     ],
     [
       "tests/compatibility-driver.test.ts",
-      "3da3ce4e6f5ebed5e80c32e1eefbe2ab0fd8341d7730248569581947a65dec17"
+      "318c0782a77c467f9e3f0807cd8dc5071d275025113fa9ff77a80809357e0621"
     ],
     [
       "tests/config.test.ts",
@@ -264,15 +284,15 @@
     ],
     [
       "tests/context-projection.test.ts",
-      "0609a2a45d2fecd7bb79a175de8ce2d245c99d869bb9f8aa8603705a22318599"
+      "5a9cfcf962e066db238dfb758c70768ea7c102a11ada4408b25d2d47523e30bc"
     ],
     [
       "tests/diagnostics.test.ts",
-      "a6d1aa3dd2759e3860efb034201b3dc22e900f560d3df8baac0dc7180a5f505b"
+      "582c8f3b5206e8bb07c0f92f49bb1f56d6c4315df45443f86751abc0542a79cf"
     ],
     [
       "tests/effort-probe.test.ts",
-      "a74ec5af1e30f97d0a94228d5d82a862560a132fd060eae2202cd7453a186a67"
+      "87a2be3a2b5e546071dbdaa7f155c4814dbc5dddb5738be9572d75f699ba43d6"
     ],
     [
       "tests/execution-inventory.test.ts",
@@ -280,7 +300,7 @@
     ],
     [
       "tests/fixtures/agy-source-cli.ts",
-      "2f9f71035b237fce81b25dddb57e2aee58d0faa80b84513f6ea7a24b8abecc9d"
+      "b8ee13672a0f4b922b538ab0440d92a2c35c6b63608c9699789f00823304d902"
     ],
     [
       "tests/fixtures/agy/1.1.28/headless.ndjson",
@@ -319,16 +339,24 @@
       "666e8cab5c662ca8b8728f9039e94149646cbbeb1ec54c1fb9d617b66a76f3b5"
     ],
     [
+      "tests/fixtures/agy/1.5.26/startup-error.ndjson",
+      "f765a3f8322996f573b1f68bf468e3542d58fe199c8b8e24addfc6938805cf61"
+    ],
+    [
       "tests/fixtures/agy/DISCOVERY-FIXTURES.md",
-      "e93f10d17699ee5a9ea751f6836fdcdfbfba00989813029b7ddf603aa43e4763"
+      "d827ba9bfe532f6bfafff4205ca572d67b085863cd657a7c7a1e96c5c151b94a"
     ],
     [
       "tests/fixtures/agy/PROTOCOL-FIXTURES.md",
-      "dc616ef59acabdb06aec90946df01bc1d86ffff4c9666fe15f354944b9c4757f"
+      "733fd3c1fb56ba3ba20ac69cfbd336c8d2d65f1c30e628ceceefcfe1b99f13f4"
     ],
     [
       "tests/fixtures/host-contracts.ts",
       "b58382c9d0f71cf2c2e3845d563df3db254084660be2728ef67f5df35de0b4f8"
+    ],
+    [
+      "tests/fixtures/ordinary-child-gateway.mjs",
+      "cafc792093ee4bdb814b4751c9463ad5cb967c23df6ce11875b4172543611e84"
     ],
     [
       "tests/fixtures/source-sdk-absent.mjs",
@@ -336,19 +364,19 @@
     ],
     [
       "tests/fixtures/source-sdk.mjs",
-      "563a33847c3a7e7010aaf556940e32fd7eaa2df3895f5fc205df550d46a4728d"
+      "33dad8d6bed7999cddab05b3a5fbf69ed976752138d1df2c1bd1a9324ce07e74"
     ],
     [
       "tests/harness.test.ts",
-      "369ea60845c760c19a6a1eb39f6deb76d4c31f6290f6adb6dcb798c7d2125c95"
+      "d59e3cd2c322f8aa116c1dcbca0e75be9214b940a4ffb4e0bb6e110944ee9937"
     ],
     [
       "tests/host-context.test.ts",
-      "14aaa5fac761d41f1ad07f7a347c9f3fdbbef963281183f73126d95cf9194f8a"
+      "7a10f50e0f4f3fda718787563832c860dc9b5ca9ebc24d5b5a3cb7e4f5f8048c"
     ],
     [
       "tests/host-delivery-contract.test.ts",
-      "6362e63dab7a02f2ea6d43cf893ca6b148bcce3c74b7ea7cd73a45c603264657"
+      "8018d2e2f9f9276d24c643e5b130fb394d990947839b75e70271699205321c42"
     ],
     [
       "tests/host-inventory.test.ts",
@@ -364,23 +392,23 @@
     ],
     [
       "tests/manifest.test.ts",
-      "dc9a27671f9ca63323a4c8db3c4b8268e33d057285eb4b61541d1251e3e0aabd"
+      "a09dafc1d886da1cfa98d360fbb25778570ccf4f94e9337ebf83393e0c1d25a8"
     ],
     [
       "tests/model-capabilities.test.ts",
-      "1f31be3aae410fa805d9ca51a9c8fbbc28d097366af6f07e9093a3ae70ff43fa"
+      "5cdabef37e66b77168f8bdfb726b8a9abc8df982def1615e8d5706611a2c08d9"
     ],
     [
       "tests/model-catalog.test.ts",
-      "7128d407bd03e31cb27a439b72c05014ca51bb8900ba01c24e3973c1c36e777e"
+      "55628147a0156816d0913fffff387abaab38a8fb6159e066f647c06220f5c7c1"
     ],
     [
       "tests/native-agent-carrier.test.ts",
-      "4d769a128a2767308fff26696af1f2bcb86d565047f3f5f1d662613f625b790d"
+      "133b9059f8752bb4bb02de755d9c9469503f56396776b39b82b78e280531a6b6"
     ],
     [
       "tests/native-runtime.test.ts",
-      "54ef8b252ce9816abbc527a3c6eeef5e61e3b94c1fec1e9eeaf31aa54f26848c"
+      "f5295dff9cbe3e9364239bb83b8f1f47718e46218948bf20abfe1d3c6d20ccc4"
     ],
     [
       "tests/native-tool-terminal.test.ts",
@@ -388,7 +416,7 @@
     ],
     [
       "tests/openclaw-compatibility.test.ts",
-      "002da73c07d90760e591b95f98eea9c2a48c5509879b6a415c8071762ded27d9"
+      "e3905bbec865ddf60c124844e31f49d51edb0a8a67cdc9d95b0f1e7b2cd3789b"
     ],
     [
       "tests/outcome-projection.test.ts",
@@ -396,7 +424,7 @@
     ],
     [
       "tests/package.test.ts",
-      "121aece14a438a8e8159f69cfa4f3a0e8afaef45d64b8bb9b14dc36c49a1d4cc"
+      "674c4d0e3c116240f979803fdfcaa73024c0b69cf4374dbc602c1550bb1da80e"
     ],
     [
       "tests/provider-discovery.test.ts",
@@ -404,7 +432,11 @@
     ],
     [
       "tests/provider.test.ts",
-      "e26474512df0fbf55fcd7334e591e5c946e4b92b8716ef6c326074c966b56709"
+      "9e7c2edcc2c99504a84a7b3562b6d43e01c22e970d751517f1e84335ec0058cf"
+    ],
+    [
+      "tests/qualification-launcher.test.ts",
+      "bf9de1710b0a0ed210f9184224b80b9a2cba6b974cd15ffc313db98b9a573207"
     ],
     [
       "tests/registration-mode.test.ts",
@@ -428,7 +460,7 @@
     ],
     [
       "tests/runtime-binding-config.test.ts",
-      "596ffa8b83bc247196aca8d96c5f2a79589874f48b3ca5438bf7751d41bafee7"
+      "b7ef8ec64ac1599eede0bce72fc015dde58781e0b75e2f7794f5537b81416966"
     ],
     [
       "tests/sdk-native-catalog-observation.mjs",
@@ -440,11 +472,11 @@
     ],
     [
       "tests/session-bindings.test.ts",
-      "432c612db4143c64704e362f2479ba85d8cc7553594fcec6dc8acc45f155888f"
+      "243ab6369b2f2b8df5e4696141e0271f70baf442a0d6acc48639eea7138c63fb"
     ],
     [
       "tests/session-runtime.test.ts",
-      "8d345b067e6f6f22f4c64f438f9d4b781bafc49275786b1c9f512250635dd3fa"
+      "b69241b1fe4f7f5120a62aa5abc9184b095c456a35bcd56ffdb94c3307818d59"
     ],
     [
       "tests/source-loader.mjs",
@@ -455,8 +487,16 @@
       "ff06797e5140fc5632dc9e881aaf9914dedecc7f941a46a8cf8a2848ce09a4fa"
     ],
     [
+      "tests/tool-progress.test.ts",
+      "1bb8d4c5534e6bf909a4b4f22e78e1645cccbbaef1c0bb250055ae3995ebcdd7"
+    ],
+    [
       "tests/transcript-result.test.ts",
-      "2b7b936ce069738975318a5c3582cff9545c481bdcc563a785a40533ae4b1ee3"
+      "dfc2eb6030b38a4b501e2bfadd9514d005ef5e5010dbfb08b977ead8ff7194cd"
+    ],
+    [
+      "tests/usage.test.ts",
+      "7f7bafb19524c29b767963d294827e74856d6af56a239a9400b1e950bd6f389a"
     ],
     [
       "tools/build-artifact.mjs",
@@ -464,7 +504,7 @@
     ],
     [
       "tools/build-support.mjs",
-      "d3d1d1227f14750d6dda41dcff47c1f1df8a5556b08ebef47c4ad88c44d8d988"
+      "9d19f9128583406aaa8c0f6b09d65abc54ce7d3a267b86727637fb85778c9d55"
     ],
     [
       "tools/check-openclaw-compatibility.mjs",

@@ -35,7 +35,7 @@ test("minimum stable OpenClaw admission remains forward-compatible and distinct 
     const report = inspectOpenClawCompatibility(api);
     assert.equal(report.status, "eligible");
     assert.equal(report.runtimeVersion, version);
-    assert.equal(report.buildSdkVersion, "2026.11.7");
+    assert.equal(report.buildSdkVersion, "2026.12.2");
     assert.equal(report.supportRange, ">=2026.9.2");
     assert.equal(report.installedQualification, "pending");
     assert.equal(report.executionQualification.status, "separate-native-validation");

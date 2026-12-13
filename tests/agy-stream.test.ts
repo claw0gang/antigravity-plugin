@@ -279,6 +279,39 @@ test("wrong model and resume identity fail and retain actual acknowledgement", (
   assert.equal(wrongSession.partialSnapshot().conversationId, "conversation-1");
 });
 
+test("captured pre-init native ERROR is failure-only, exclusive and unbound", async () => {
+  const line = (await readFile(new URL("./fixtures/agy/1.5.26/startup-error.ndjson", import.meta.url), "utf8")).trim();
+  const stream = new AgyStreamAccumulator({ expectedModelId: "model", expectedConversationId: "previous" });
+  stream.consumeLine(line);
+  assert.equal(stream.finalizeStartupFailure()?.error, "unknown agent");
+  assert.equal(stream.partialSnapshot().conversationId, undefined);
+  assert.equal(stream.partialSnapshot().init, undefined);
+  assert.throws(() => stream.finalize(), protocolCode("nonterminal_eof"));
+  const observed = JSON.parse(line);
+  for (const fields of [
+    { conversation_id: undefined }, { conversation_id: 0 }, { conversation_id: " " },
+    { status: "SUCCESS" }, { finished_reason: undefined }, { error: "" },
+    { response: "text" }, { num_turns: 1 }, { duration_seconds: -1 },
+    { usage: { ...observed.result.usage, output_tokens: 1 } },
+    { usage: { ...observed.result.usage, total_tokens: undefined } },
+    { structured_output: {} }, { json_schema: {} }, { denied_actions: [] },
+  ]) {
+    const invalid = JSON.stringify({ ...observed, result: { ...observed.result, ...fields } });
+    assert.throws(() => new AgyStreamAccumulator().consumeLine(invalid), protocolCode("malformed_event"));
+  }
+  for (const later of [line, initLine(), stepLine("ACTIVE")]) {
+    const duplicate = new AgyStreamAccumulator();
+    duplicate.consumeLine(line);
+    assert.throws(() => duplicate.consumeLine(later), protocolCode(later === line ? "duplicate_terminal" : "event_after_terminal"));
+    assert.throws(() => duplicate.finalizeStartupFailure());
+  }
+  const initialized = new AgyStreamAccumulator();
+  initialized.consumeLine(initLine());
+  assert.throws(() => initialized.consumeLine(line), protocolCode("conversation_mismatch"));
+  const bound = JSON.stringify({ ...observed, result: { ...observed.result, conversation_id: "other" } });
+  assert.throws(() => new AgyStreamAccumulator().consumeLine(bound), protocolCode("event_before_init"));
+});
+
 test("one init and terminal ordering are enforced", () => {
   for (const line of [resultLine(), stepLine("ACTIVE")]) {
     assert.throws(() => new AgyStreamAccumulator().consumeLine(line), protocolCode("event_before_init"));

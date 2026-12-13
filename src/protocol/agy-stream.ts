@@ -1,3 +1,5 @@
+import { isRecord } from "../record.js";
+
 export type AgyUsage = {
   input_tokens: number;
   output_tokens: number;
@@ -155,10 +157,7 @@ function malformed(message: string): never {
 }
 
 function asRecord(value: unknown, label: string): Record<string, unknown> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return malformed(`${label} must be an object`);
-  }
-  return value as Record<string, unknown>;
+  return isRecord(value) ? value : malformed(`${label} must be an object`);
 }
 
 function requiredString(record: Record<string, unknown>, key: string, label: string): string {
@@ -403,14 +402,32 @@ function parseResult(root: Record<string, unknown>): AgyResultEvent {
   if (status === "SUCCESS" && finishedReason === undefined && error?.trim()) {
     return malformed("SUCCESS result contains a contradictory error");
   }
+  const conversationId = requiredString(result, "conversation_id", "result");
+  const response = requiredString(result, "response", "result");
+  const usage = parseUsage(result.usage, "result.usage");
+  if (conversationId === "") {
+    // The observed pre-init refusal has no conversation or payload. Do not
+    // admit a missing ID, whitespace ID, partial answer or claimed usage.
+    if (status !== "ERROR" || finishedReason !== "error" || !error?.trim() ||
+        response !== "" || numTurns !== 0 || Object.values(usage).some(count => count !== 0) ||
+        result.structured_output !== undefined || result.json_schema !== undefined ||
+        result.denied_actions !== undefined) {
+      return malformed("result.conversation_id must not be empty outside a startup failure");
+    }
+  } else if (!conversationId.trim()) {
+    return malformed("result.conversation_id must not be empty");
+  }
+  const safeError = conversationId === ""
+    ? (/^unknown agent(?:\s|$)/iu.test(error!.trim()) ? "unknown agent" : "native startup error")
+    : error;
   return {
     event: "result",
     result: {
-      conversation_id: nonEmptyString(result, "conversation_id", "result"),
+      conversation_id: conversationId,
       status: status as AgyResultStatus,
       ...(finishedReason !== undefined ? { finished_reason: finishedReason as AgyFinishedReason } : {}),
-      response: requiredString(result, "response", "result"),
-      ...(error !== undefined ? { error } : {}),
+      response,
+      ...(safeError !== undefined ? { error: safeError } : {}),
       duration_seconds: requiredFiniteNumber(result, "duration_seconds", "result"),
       num_turns: numTurns,
       ...(result.structured_output !== undefined
@@ -420,7 +437,7 @@ function parseResult(root: Record<string, unknown>): AgyResultEvent {
       ...(result.denied_actions !== undefined
         ? { denied_actions: parseDeniedActions(result.denied_actions) }
         : {}),
-      usage: parseUsage(result.usage, "result.usage"),
+      usage,
     },
   };
 }
@@ -438,7 +455,11 @@ export function parseAgyStreamLine(line: string): AgyStreamEvent {
       cause: error,
     });
   }
-  const root = asRecord(parsed, "event");
+  return parseAgyEvent(parsed);
+}
+
+function parseAgyEvent(value: unknown): AgyStreamEvent {
+  const root = asRecord(value, "event");
   const event = nonEmptyString(root, "event", "event");
   switch (event) {
     case "init":
@@ -476,18 +497,7 @@ export class AgyStreamAccumulator {
   }
 
   consume(event: AgyStreamEvent): void {
-    this.#guard(() => {
-      // Validate direct typed callers too; a cast is not protocol validation.
-      const root = asRecord(event, "event");
-      let validated: AgyStreamEvent;
-      switch (root.event) {
-        case "init": validated = parseInit(root); break;
-        case "step_update": validated = parseStepUpdate(root); break;
-        case "result": validated = parseResult(root); break;
-        default: return malformed(`unsupported AGY stream event: ${String(root.event)}`);
-      }
-      this.#consume(validated);
-    });
+    this.#guard(() => this.#consume(parseAgyEvent(event)));
   }
 
   #guard<T>(operation: () => T): T {
@@ -531,6 +541,10 @@ export class AgyStreamAccumulator {
     }
 
     if (!this.#init || !this.#conversationId) {
+      if (event.event === "result" && event.result.conversation_id === "") {
+        this.#result = event.result;
+        return;
+      }
       throw new AgyStreamProtocolError(
         "event_before_init",
         `AGY emitted ${event.event} before init`,
@@ -599,6 +613,12 @@ export class AgyStreamAccumulator {
       toolSteps: this.#toolSteps,
       ...(this.#result !== undefined ? { result: this.#result } : {}),
     });
+  }
+
+  /** A failure-only terminal, never an initialized snapshot or a success. */
+  finalizeStartupFailure(): AgyTerminalResult | undefined {
+    return this.#guard(() => !this.#init && this.#result?.conversation_id === ""
+      ? structuredClone(this.#result) : undefined);
   }
 
   finalize(): AgyStreamSnapshot {

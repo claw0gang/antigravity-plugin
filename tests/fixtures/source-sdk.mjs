@@ -49,3 +49,10 @@ export const agentHarnessAttemptTerminal = Object.freeze({
     return { ...terminal, failure };
   },
 });
+
+// The source fixtures pass only plain text; installed SDK hooks have their own tests.
+export function runAgentHarnessBeforeMessageWriteHook({ message, prepareAssistantTranscriptMessage }) {
+  if (!prepareAssistantTranscriptMessage) return message;
+  const text = message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+  return prepareAssistantTranscriptMessage(message, text);
+}

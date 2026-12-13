@@ -1,7 +1,7 @@
 {
   "name": "@claw0gang/antigravity",
-  "version": "0.3.4",
-  "description": "OpenClaw AgentHarnessV2 runtime for Google Antigravity CLI",
+  "version": "0.3.5",
+  "description": "Run Google Antigravity CLI in OpenClaw chats and subagents. Continue conversations, return files and check AGY quota.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -15,7 +15,8 @@
     "docs/QUALIFICATION.md",
     "LICENSE",
     "NOTICE.md",
-    "RELEASE-NOTES.md"
+    "RELEASE-NOTES.md",
+    "examples/openclaw.json5"
   ],
   "scripts": {
     "clean": "node tools/build-artifact.mjs --clean",
@@ -44,8 +45,8 @@
       "minGatewayVersion": ">=2026.9.2"
     },
     "build": {
-      "openclawVersion": "2026.11.7",
-      "pluginSdkVersion": "2026.11.7"
+      "openclawVersion": "2026.12.2",
+      "pluginSdkVersion": "2026.12.2"
     }
   },
   "peerDependencies": {
@@ -53,7 +54,7 @@
   },
   "devDependencies": {
     "@types/node": "24.3.0",
-    "openclaw": "2026.11.7",
+    "openclaw": "2026.12.2",
     "tsx": "4.20.5",
     "typescript": "5.9.3"
   },
@@ -72,8 +73,5 @@
   "homepage": "https://github.com/claw0gang/antigravity-plugin#readme",
   "bugs": {
     "url": "https://github.com/claw0gang/antigravity-plugin/issues"
-  },
-  "publishConfig": {
-    "access": "public"
   }
 }

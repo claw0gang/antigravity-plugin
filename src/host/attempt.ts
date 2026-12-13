@@ -1,3 +1,4 @@
+import { isRecord } from "../record.js";
 import type { AgentHarnessAttemptParamsV2 } from "./types.js";
 
 export function assertOpenClawAttemptCapabilities(attempt: AgentHarnessAttemptParamsV2): void {
@@ -11,7 +12,7 @@ export function assertOpenClawAttemptCapabilities(attempt: AgentHarnessAttemptPa
 }
 
 function isEnvironment(value: unknown): value is Record<string, string> {
-  return value !== null && typeof value === "object" && !Array.isArray(value) &&
+  return isRecord(value) &&
     Object.entries(value).every(([key, item]) => key.length > 0 && !/[=\0]/u.test(key) &&
       typeof item === "string" && !item.includes("\0"));
 }

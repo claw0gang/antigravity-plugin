@@ -178,6 +178,14 @@ test("provider companion exposes no provider transport implementation", () => {
   assert.equal("prepareRuntimeAuth" in provider, false);
 });
 
+test("an explicit inventory replaces stale effort metadata in the native descriptor", () => {
+  const stale = { ...liveModels[0]!, effort: { adjustable: true, current: "low", available: ["low"] } } as const;
+  const current = buildAntigravityNativeRuntimeModel(stale, liveModels);
+  assert.equal(current.reasoning, false);
+  assert.equal(current.params?.antigravityEffort, undefined);
+  assert.equal(buildAntigravityNativeRuntimeModel(stale).reasoning, true);
+});
+
 test("native model descriptor carries exact identity and explicitly unknown structural metadata", () => {
   const model = buildAntigravityNativeRuntimeModel(liveModels[0]!, liveModels);
   assert.deepEqual(model, {

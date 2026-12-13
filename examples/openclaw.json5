@@ -1,65 +1,20 @@
-// Antigravity 0.3.4 example. Merge into your existing openclaw.json.
-// Create a dedicated local AGY project and configure its resource roots first.
-// See docs/USER-GUIDE.md for the native AGY project setup.
+// Merge with the existing settings. Replace the project ID and adjust the agent ID.
+// Preserve allowlists and include the plugin and selected model where required.
 {
   plugins: {
-    allow: [
-      "antigravity",
-    ],
-
     entries: {
       antigravity: {
         enabled: true,
-
-        config: {
-          // AGY executable available to the OpenClaw Gateway.
-          command: "agy",
-
-          // Maximum AGY print/headless turn duration.
-          printTimeout: "30m",
-
-          // Recommended normal baseline.
-          sandbox: true,
-          dangerouslySkipPermissions: false,
-
-          // Explicit default for normal write-capable workspace work.
-          // Use "plan" instead for planning-only tasks.
-          mode: "accept-edits",
-
-          // Required by native antigravity/*.
-          // A project resource root must contain every OpenClaw workspace/cwd
-          // used by this runtime.
-          project: "EXACT-AGY-PROJECT-ID",
-
-          // Optional AGY controls:
-          // agent: "critic",
-          // addDirs: ["/absolute/extra/path"],
-          // logFile: "/absolute/path/to/agy.log",
-
-          // Do not combine newProject:true with project.
-          // Native antigravity/* requires project; newProject is not a substitute.
-          // newProject: false,
-        },
+        config: { project: "YOUR-AGY-PROJECT-ID" },
       },
     },
   },
-
   agents: {
-    defaults: {
-      models: {
-        // Route the complete native namespace to the Antigravity harness.
-        // Model availability is discovered from AGY at runtime.
-        "antigravity/*": {
-          agentRuntime: { id: "antigravity" },
+    entries: {
+      main: {
+        models: {
+          "antigravity/*": { agentRuntime: { id: "antigravity" } },
         },
-
-        // Examples of exact live model IDs:
-        // "antigravity/gemini-3.8-flash-low"
-        // "antigravity/gemini-3.8-flash-medium"
-        // "antigravity/gemini-3.8-flash-high"
-
-        // No generic CLI backend or static model catalog is registered.
-        // Incompatible old sessions require an explicit reset/new session.
       },
     },
   },

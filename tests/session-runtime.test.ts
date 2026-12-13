@@ -626,3 +626,12 @@ test("legacy callback captures its reader once and synchronous consumers cannot 
   assert.equal(await adapter.withCurrentSessionEntry(target, (entry) => entry?.sessionId), identity.openclawSessionId);
   await assert.rejects(adapter.withCurrentSessionEntry(target, async () => { throw new Error("async consumer rejection"); }), /consumer must be synchronous/);
 });
+
+test("selected-entry-only partial runtime cannot silently choose deprecated session calls", () => {
+  const raw = { ...createRawRuntime().runtime,
+    withSessionEntriesAsync() { throw new Error("must not execute during inspection"); } };
+  const inspected = inspectSessionRuntime(raw as unknown as OpenClawSessionRuntimeInput);
+  assert.equal(inspected.kind, "awaited");
+  assert.deepEqual(inspected.missing, ["getSessionEntryAsync", "listSessionEntriesAsync", "prepareSessionEntryPatch"]);
+  assert.throws(() => createAntigravitySessionRuntime(raw as unknown as OpenClawSessionRuntimeInput), /missing required session contracts/);
+});

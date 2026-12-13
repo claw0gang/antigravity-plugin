@@ -24,15 +24,14 @@ export function resolveAgyModelId(modelId: string): string {
   return modelId;
 }
 
-function buildHarnessCommonArgs(params: {
+type HarnessArgs = {
   config: AntigravityPluginConfig;
   modelId: string;
   effort?: AgySelectedModel;
-  prompt: string;
-}): string[] {
+};
+
+function buildHarnessCommonArgs(params: HarnessArgs): string[] {
   const { config } = params;
-  // Validation happens before launch; the payload is deliberately never argv.
-  encodeAgyPromptInput(params.prompt);
   const args: string[] = [];
   if (config.agent) {
     args.push("--agent", config.agent);
@@ -68,12 +67,7 @@ function buildHarnessCommonArgs(params: {
   return args;
 }
 
-export function buildAgyHarnessFreshArgs(params: {
-  config: AntigravityPluginConfig;
-  modelId: string;
-  effort?: AgySelectedModel;
-  prompt: string;
-}): string[] {
+export function buildAgyHarnessFreshArgs(params: HarnessArgs): string[] {
   const args: string[] = [];
   if (params.config.project) {
     args.push("--project", params.config.project);
@@ -84,13 +78,7 @@ export function buildAgyHarnessFreshArgs(params: {
   return args;
 }
 
-export function buildAgyHarnessResumeArgs(params: {
-  config: AntigravityPluginConfig;
-  modelId: string;
-  effort?: AgySelectedModel;
-  prompt: string;
-  conversationId: string;
-}): string[] {
+export function buildAgyHarnessResumeArgs(params: HarnessArgs & { conversationId: string }): string[] {
   const conversationId = params.conversationId;
   if (!conversationId.trim()) {
     throw new Error("AGY conversation id must not be empty");

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -7,10 +8,11 @@ import test from "node:test";
 import type { AgentHarnessAttemptParamsV2 } from "openclaw/plugin-sdk/agent-harness-runtime";
 
 import { resolveAntigravityPluginConfig } from "../src/config.ts";
+import { createAntigravityHarness } from "../src/harness/harness.ts";
 import { runAntigravityAttempt } from "../src/harness/run-attempt.ts";
 import type { AntigravitySessionBindings } from "../src/harness/session-bindings.ts";
 import { AGY_SOURCE_CLI_PRELUDE } from "./fixtures/agy-source-cli.ts";
-import { createSourceSessionBindings, sourceHostContracts } from "./fixtures/host-contracts.ts";
+import { createSourceSessionBindings, createSourceSessionRuntime, sourceHostContracts } from "./fixtures/host-contracts.ts";
 
 // Source-contract simulation, not an installed OpenClaw/AGY integration test.
 // Exact OpenClaw 2026.9.4 target: 3a9d69db306cd7f081e06254cb89c4bcc14a7107:
@@ -110,6 +112,28 @@ function assertFinalResultDiagnostic(events: Array<{ type: string; data?: Record
   }]);
 }
 
+test("the harness reports one allowlisted terminal failure to the host logger outside the disposable profile", async () => {
+  const warnings: string[] = [];
+  for (const malformed of [false, true]) {
+    const mock = await fixture(malformed);
+    try {
+      const { params } = attempt(mock.root, hostPartialWiring());
+      const { runtime } = createSourceSessionRuntime([{ sessionId: params.sessionId, sessionKey: params.sessionKey! }]);
+      const harness = createAntigravityHarness({
+        pluginConfig: resolveAntigravityPluginConfig({ command: mock.command, project: "fixture-project" }),
+        sessionRuntime: runtime, hostContracts: sourceHostContracts(),
+        warn(message) { warnings.push(message); throw new Error("offline log sink failed"); },
+      });
+      const result = await harness.runAttempt(params);
+      assert.equal(result.terminal.kind, malformed ? "failed" : "ok");
+      assert.equal(warnings.length, malformed ? 1 : 0);
+    } finally { await mock.cleanup(); }
+  }
+  assert.match(warnings[0]!, /stage=active_stream/);
+  assert.match(warnings[0]!, /AgyStreamProtocolError\(code=malformed_json\)/);
+  assert.doesNotMatch(warnings[0]!, /native answer|produce a plain-text answer|conversation-host-delivery|fixture-project|gemini-|agy-host-delivery-contract/);
+});
+
 test("ordinary frozen host wrapper without external preview consumer reaches inference and returns final text", async () => {
   const mock = await fixture();
   const wiring = hostPartialWiring();
@@ -202,4 +226,65 @@ test("bad telemetry with the ordinary host callback retains partial text and rem
     assert.equal(wiring.calls, 0);
     assertFinalResultDiagnostic(host.events);
   } finally { await mock.cleanup(); }
+});
+
+test("fresh and resumed harness replies keep native delivery independent of transcript ownership", async () => {
+  const mock = await fixture();
+  const transcriptFixture = `data:text/javascript,${encodeURIComponent(`
+    export const writes = [];
+    export async function appendSessionTranscriptMessageByIdentityStrict(input) {
+      input.preparation?.source?.();
+      writes.push(input);
+      return { kind: "result", result: { appended: true, messageId: "row", message: input.message } };
+    }
+    export async function publishSessionTranscriptUpdateByIdentity() {}
+  `)}`;
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier === "openclaw/plugin-sdk/session-transcript-runtime" &&
+          context.parentURL?.includes("/src/host/transcript.")) return next(transcriptFixture, context);
+      return next(specifier, context);
+    },
+  });
+  try {
+    const { writes } = await import(transcriptFixture);
+    const { params } = attempt(mock.root, hostPartialWiring());
+    const { runtime } = createSourceSessionRuntime([{ sessionKey: params.sessionKey!, sessionId: params.sessionId }]);
+    const harness = createAntigravityHarness({
+      pluginConfig: resolveAntigravityPluginConfig({ command: mock.command, project: "fixture-project" }),
+      sessionRuntime: runtime, hostContracts: sourceHostContracts(),
+    });
+    const receipts = [];
+    for (const mode of ["fresh", "resumed", "absent", "suppressed"] as const) {
+      const runId = `run-${mode}`;
+      const result = await harness.runAttempt({
+        ...params, runId,
+        userTurnTranscriptRecorder: { getAdmissionReceipt: () => mode === "absent" ? undefined : {
+          agentId: params.agentId, sessionKey: params.sessionKey, sessionId: params.sessionId,
+          storePath: join(mock.root, "transcript.sqlite"), generation: "1", entryId: `user-${mode}`,
+          rawSeq: 1, effectiveParentId: null, activeMessagePosition: 0, logicalTurnId: runId, role: "user",
+        } } as AgentHarnessAttemptParamsV2["userTurnTranscriptRecorder"],
+        prepareAssistantTranscriptMessage: (message) => ({ ...message, content: [
+          { type: "text", text: mode === "suppressed" ? "" : "transcript-only rendering" },
+        ] }),
+      });
+      assert.equal(result.terminal.kind, "ok", `terminal for ${mode}: ${result.terminal.kind === "failed" ? result.terminal.error : result.terminal.kind}`);
+      assert.deepEqual(result.assistantTexts, ["native answer"]);
+      assert.deepEqual(result.currentAttemptCompletedAssistant?.content, [{ type: "text", text: "native answer" }]);
+      receipts.push([result.assistantTranscriptOwned, result.assistantTranscriptIdempotencyKey]);
+    }
+    assert.deepEqual(writes.map((write) => write.parentId), ["user-fresh", "user-resumed"]);
+    assert.deepEqual(writes[0].message.content, [{ type: "text", text: "transcript-only rendering" }]);
+    const calls: string[][] = (await readFile(mock.calls, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+    const conversations = calls.filter((args) => args.includes("--input-format")).map((args) =>
+      args.includes("--conversation") ? args[args.indexOf("--conversation") + 1] : undefined);
+    assert.deepEqual(conversations, [undefined, ...Array(3).fill("conversation-host-delivery")]);
+    assert.deepEqual(receipts, [
+      [true, "antigravity-assistant:run-fresh"], [true, "antigravity-assistant:run-resumed"],
+      [undefined, undefined], [true, undefined],
+    ]);
+  } finally {
+    hooks.deregister();
+    await mock.cleanup();
+  }
 });

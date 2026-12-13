@@ -185,7 +185,7 @@ function terminalFromSnapshot(snapshot: AgyStreamSnapshot, evidence: AttemptEvid
     return agentHarnessAttemptTerminal.normalize({
       // Native error strings can contain credentials, paths or prompts.
       promptError: snapshot.result.finished_reason === "error"
-        ? nativeResultDiagnostic("error", evidence)
+        ? nativeResultDiagnostic("error", evidence, snapshot.result.error)
         : new Error(`AGY reported finished_reason ${snapshot.result.finished_reason}`),
       promptErrorSource: "prompt",
     });
@@ -219,7 +219,7 @@ function terminalFromSnapshot(snapshot: AgyStreamSnapshot, evidence: AttemptEvid
     case "ERROR":
     case "INVALID":
       return agentHarnessAttemptTerminal.normalize({
-        promptError: nativeResultDiagnostic(snapshot.result.status, evidence),
+        promptError: nativeResultDiagnostic(snapshot.result.status, evidence, snapshot.result.error),
         promptErrorSource: "prompt",
       });
   }
@@ -316,6 +316,20 @@ function itemLifecycleFromSnapshot(snapshot: AgyStreamPartialSnapshot) {
   };
 }
 
+// Each result owns fresh mutable arrays required by the host result contract.
+function emptyDeliveryFields() {
+  return {
+    didSendViaMessagingTool: false,
+    didDeliverSourceReplyViaMessageTool: false,
+    messagingToolSentTexts: [],
+    messagingToolSentMediaUrls: [],
+    messagingToolSentTargets: [],
+    messagingToolSourceReplyPayloads: [],
+    toolMediaUrls: [],
+    cloudCodeAssistFormatError: false,
+  };
+}
+
 export function buildAntigravityAttemptResult(params: {
   attempt: AgentHarnessAttemptParamsV2;
   snapshot: AgyStreamSnapshot;
@@ -366,14 +380,7 @@ export function buildAntigravityAttemptResult(params: {
     currentAttemptAssistant: assistant,
     currentAttemptCompletedAssistant: assistant,
     ...(params.lastToolError ? { lastToolError: params.lastToolError } : {}),
-    didSendViaMessagingTool: false,
-    didDeliverSourceReplyViaMessageTool: false,
-    messagingToolSentTexts: [],
-    messagingToolSentMediaUrls: [],
-    messagingToolSentTargets: [],
-    messagingToolSourceReplyPayloads: [],
-    toolMediaUrls: [],
-    cloudCodeAssistFormatError: false,
+    ...emptyDeliveryFields(),
     ...(attempt.contextTokenBudget ?? attempt.model.contextWindow
       ? {
           contextTokens: attempt.contextTokenBudget ?? attempt.model.contextWindow,
@@ -438,14 +445,7 @@ export function buildAntigravityFailureResult(params: {
     currentAttemptAssistant: undefined,
     currentAttemptCompletedAssistant: undefined,
     ...(params.lastToolError ? { lastToolError: params.lastToolError } : {}),
-    didSendViaMessagingTool: false,
-    didDeliverSourceReplyViaMessageTool: false,
-    messagingToolSentTexts: [],
-    messagingToolSentMediaUrls: [],
-    messagingToolSentTargets: [],
-    messagingToolSourceReplyPayloads: [],
-    toolMediaUrls: [],
-    cloudCodeAssistFormatError: false,
+    ...emptyDeliveryFields(),
     attemptUsage: unknownAttemptUsage(),
     replayMetadata,
     currentAttemptReplayMetadata: replayMetadata,

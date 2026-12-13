@@ -1,7 +1,7 @@
-# Discovery and effort test fixtures
+# Capability and discovery fixtures
 
-The 1.1.28 and 1.2.2 directories contain synthetic documentation-derived test inputs. They are not captured native output and do not establish binary compatibility. They cover required flags, additive metadata, opaque model IDs, malformed output and empty inventory.
+The 1.1.28 and 1.2.2 help, version and model files are synthetic parser inputs. They exercise required flags, structured discovery, additive metadata and opaque IDs. Blank or malformed JSON fails discovery. A valid empty list withdraws the inventory. No model turn is needed.
 
-The 1.5.17 effort fixture contains normalized regression scenarios for adjustable, fixed and limited effort, exact model reporting, conflicting flags and a nonzero-exit result. No account, project, session or host identity is included. These are test vectors, not a live qualification report.
+## Effort metadata
 
-See the [headless CLI documentation](https://antigravity.google/docs/cli/headless/) and [effort documentation](https://antigravity.google/docs/cli/commands/effort/).
+`1.5.17/effort-probes.json` retains eight normalized, read-only native observations from isolated CLI checks. Tests reconstruct the recorded fields without raw stdout and separately identify simulated control responses. Mismatched explicit model/effort flags fail. A matching high report with exit 2 remains a failed process result. No inference was performed.

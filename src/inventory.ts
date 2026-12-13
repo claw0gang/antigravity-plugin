@@ -12,7 +12,7 @@ type Waiter = { scope: InvocationScope; expiresAt: number; resolve: (models: rea
   reject: (error: Error) => void; cleanup: () => void };
 type Acquisition = { controller: AbortController; waiters: Set<Waiter>; deadline: number; generation: number;
   retired: boolean; timer?: ReturnType<typeof setTimeout> };
-type Snapshot = { ownerGeneration: number; inventoryGeneration: number; acquiredAtMono: number;
+type Snapshot = { ownerGeneration: number; acquiredAtMono: number;
   models: readonly AgyDiscoveredModel[] };
 type Entry = { authority: InvocationScope; snapshot?: Snapshot; inflight?: Acquisition };
 
@@ -46,13 +46,17 @@ function sameRecord(left: Readonly<Record<string, string | undefined>>, right: R
 }
 
 /** Compare private effective values directly. Never serialize or hash prepared credentials into a cache key. */
-function sameAuthority(left: InvocationScope, right: InvocationScope): boolean {
+export function sameInventoryCoordinate(left: InvocationScope, right: InvocationScope): boolean {
   return left.command === right.command && left.cwd === right.cwd
     && left.nativeAgentSelection === right.nativeAgentSelection
     && left.projectSelection?.project === right.projectSelection?.project
     && left.projectSelection?.newProject === right.projectSelection?.newProject
     && left.addDirs.length === right.addDirs.length && left.addDirs.every((dir, i) => dir === right.addDirs[i])
-    && sameRecord(left.owner, right.owner) && sameRecord(left.env, right.env);
+    && sameRecord(left.owner, right.owner);
+}
+
+function sameAuthority(left: InvocationScope, right: InvocationScope): boolean {
+  return sameInventoryCoordinate(left, right) && sameRecord(left.env, right.env);
 }
 
 const acquisitionContext = new AsyncLocalStorage<ReadonlySet<AgyInventoryService>>();
@@ -65,7 +69,6 @@ export class AgyInventoryService {
   readonly #maxScopes: number;
   readonly #entries = new Set<Entry>();
   #ownerGeneration = 0;
-  #inventoryGeneration = 0;
   #stopped = false;
 
   constructor(options: { discoverModels?: Acquire; now?: () => number; freshnessMs?: number; maxScopes?: number } = {}) {
@@ -235,7 +238,7 @@ export class AgyInventoryService {
     })).then((models) => {
       assertActive();
       const immutable = Object.freeze(models.map((model) => Object.freeze({ ...model })));
-      entry.snapshot = { ownerGeneration: operation.generation, inventoryGeneration: ++this.#inventoryGeneration,
+      entry.snapshot = { ownerGeneration: operation.generation,
         acquiredAtMono: this.#now(), models: immutable };
       if (entry.inflight === operation) delete entry.inflight;
       for (const waiter of operation.waiters) { waiter.cleanup(); waiter.resolve(immutable); }

@@ -17,7 +17,6 @@ test("fresh harness argv selects exact AGY model with dangerous permission bypas
   const args = buildAgyHarnessFreshArgs({
     config,
     modelId: "gemini-3.8-flash-high",
-    prompt: "review this implementation",
   });
 
   assert.equal(args[args.indexOf("--model") + 1], "gemini-3.8-flash-high");
@@ -28,7 +27,6 @@ test("fresh harness argv selects exact AGY model with dangerous permission bypas
   assert.equal(args[args.indexOf("--output-format") + 1], "stream-json");
   assert.equal(args[args.indexOf("--input-format") + 1], "stream-json");
   assert.ok(!args.includes("--print"));
-  assert.ok(!args.includes("review this implementation"));
   assert.ok(args.includes("--sandbox"));
   assert.ok(!args.includes("--continue"));
   assert.ok(!args.includes("--conversation"));
@@ -43,7 +41,6 @@ test("resume harness argv uses only the exact bound conversation with dangerous 
       dangerouslySkipPermissions: false,
     }),
     modelId: "gemini-3.8-flash-medium",
-    prompt: "continue the review",
     conversationId: "agy-conversation-1",
   });
 
@@ -60,12 +57,10 @@ test("native fresh and resume argv include the dangerous permission bypass exact
   const freshArgs = buildAgyHarnessFreshArgs({
     config,
     modelId: "gemini-3.8-flash-high",
-    prompt: "fresh unrestricted run",
   });
   const resumeArgs = buildAgyHarnessResumeArgs({
     config,
     modelId: "gemini-3.8-flash-high",
-    prompt: "resume unrestricted run",
     conversationId: "agy-conversation-2",
   });
 
@@ -106,14 +101,13 @@ test("encoded prompt limit includes JSON escaping, framing and UTF-8 bytes", () 
   assert.throws(() => encodeAgyPromptInput(largest + "x"), /encoded prompt exceeds/);
   assert.throws(() => encodeAgyPromptInput("\n".repeat(MAX_AGY_PROMPT_BYTES / 2)), /encoded prompt exceeds/);
   assert.throws(() => encodeAgyPromptInput("🚀".repeat(MAX_AGY_PROMPT_BYTES / 4)), /encoded prompt exceeds/);
-  const args = buildAgyHarnessFreshArgs({ config: resolveAntigravityPluginConfig({}), modelId: "future", prompt: largest });
+  const args = buildAgyHarnessFreshArgs({ config: resolveAntigravityPluginConfig({}), modelId: "future" });
   assert.ok(Buffer.byteLength(JSON.stringify(args)) < 1024);
-  assert.ok(!args.includes(largest));
 });
 
 test("validated native effort is passed on fresh and exact resume argv, not a persisted command", () => {
   const config = resolveAntigravityPluginConfig({ project: "existing" });
-  const request = { config, modelId: "opaque-variant", prompt: "task", effort: { id: "opaque-variant", label: "Opaque (XHigh)", effort: "xhigh" as const, is_default: false } };
+  const request = { config, modelId: "opaque-variant", effort: { id: "opaque-variant", label: "Opaque (XHigh)", effort: "xhigh" as const, is_default: false } };
   for (const args of [buildAgyHarnessFreshArgs(request), buildAgyHarnessResumeArgs({ ...request, conversationId: "bound" })]) {
     assert.equal(args[args.indexOf("--effort") + 1], "xhigh");
     assert.equal(args.filter(arg => arg === "--effort").length, 1);

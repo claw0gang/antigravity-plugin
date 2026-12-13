@@ -10,6 +10,9 @@ const manifest = JSON.parse(
 ) as {
   providers?: string[];
   providerCatalogEntry?: string;
+  categories?: string[];
+  contracts?: { usageProviders?: string[] };
+  cliCommands?: Array<{ name: string; hasSubcommands: boolean }>;
   syntheticAuthRefs?: string[];
   nonSecretAuthMarkers?: string[];
   activation?: {
@@ -36,6 +39,10 @@ const manifest = JSON.parse(
 
 test("manifest exposes one native provider with no generic backend or setup alias", () => {
   assert.deepEqual(manifest.providers, ["antigravity"]);
+  assert.deepEqual(manifest.categories, ["models"]);
+  assert.deepEqual(manifest.contracts?.usageProviders, ["antigravity"]);
+  assert.equal(manifest.cliCommands?.[0]?.name, "antigravity");
+  assert.equal(manifest.cliCommands?.[0]?.hasSubcommands, true);
   assert.equal(manifest.providerCatalogEntry, "./dist/provider-discovery.js");
   assert.equal(manifest.activation?.onStartup, true);
   assert.deepEqual(manifest.activation?.onProviders, ["antigravity"]);
@@ -50,6 +57,7 @@ test("manifest exposes one native provider with no generic backend or setup alia
 test("manifest keeps the dangerous permission bypass explicit, default-off, and accurately scoped", () => {
   assert.deepEqual(manifest.configContracts?.dangerousFlags, [
     { path: "dangerouslySkipPermissions", equals: true },
+    { path: "sandbox", equals: false },
   ]);
   const property = manifest.configSchema?.properties?.dangerouslySkipPermissions;
   assert.equal(property?.type, "boolean");

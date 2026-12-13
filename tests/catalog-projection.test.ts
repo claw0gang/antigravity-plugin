@@ -114,6 +114,11 @@ test("probe selection uses only explicit native refs, not generated inventory or
   const config = { agents: { defaults: { model: { primary: "antigravity/a", fallbacks: ["other/b", "antigravity/fallback"] },
     models: { "antigravity/*": {}, "antigravity/allowed": {}, "alias": {} } },
     list: [{ model: "antigravity/agent" }] }, models: { providers: { antigravity: { models: [{ id: "generated" }] } } } };
+  const keyed = { agents: { entries: {
+    primary: { model: { primary: "antigravity/one", fallbacks: ["antigravity/two", "other/x"] } },
+    secondary: { model: "antigravity/three", models: { "antigravity/four": {}, "antigravity/*": {} } },
+  } } };
+  assert.deepEqual(configuredAgyModelIds(keyed), ["one", "three", "two", "four"]);
   assert.deepEqual(configuredAgyModelIds(config, ["selected", "a"]), ["selected", "a", "agent", "allowed", "fallback"]);
 });
 

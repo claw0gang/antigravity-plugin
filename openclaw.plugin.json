@@ -58,7 +58,7 @@
       },
       "newProject": {
         "type": "boolean",
-        "description": "Pass --new-project. Do not combine with project; it is not a substitute for the native antigravity/* project binding."
+        "description": "Legacy AGY option. Native execution requires an existing dedicated project ID. Leave false and configure project."
       },
       "addDirs": {
         "type": "array",
@@ -81,6 +81,10 @@
       {
         "path": "dangerouslySkipPermissions",
         "equals": true
+      },
+      {
+        "path": "sandbox",
+        "equals": false
       }
     ]
   },
@@ -92,5 +96,20 @@
   },
   "skills": [
     "./skills"
+  ],
+  "categories": [
+    "models"
+  ],
+  "contracts": {
+    "usageProviders": [
+      "antigravity"
+    ]
+  },
+  "cliCommands": [
+    {
+      "name": "antigravity",
+      "description": "Inspect Antigravity CLI readiness and account usage",
+      "hasSubcommands": true
+    }
   ]
 }

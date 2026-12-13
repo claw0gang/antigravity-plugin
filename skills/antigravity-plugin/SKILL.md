@@ -1,21 +1,14 @@
 ---
 name: antigravity-plugin
-description: Use the Antigravity OpenClaw runtime for delegated subagents.
+description: Delegate to Google Antigravity CLI through an ordinary OpenClaw subagent and continue its session.
 user-invocable: false
 ---
 
 # Antigravity subagents
 
-Use Antigravity through OpenClaw's normal subagent lifecycle. Native turns in the current source candidate require a separately qualified host runtime adapter; ordinary registration provides live discovery but rejects execution before launch. Report the missing identity capability instead of trying a configuration or direct-CLI workaround.
+- Use `sessions_spawn` with the requested, available `antigravity/<native-id>`. Keep the child for follow-up when needed. Never silently switch models or invoke AGY directly to manage a child.
+- Yield to OpenClaw for completion, then relay the result and any requested attachment. Continue with `sessions_send` to the original child session key.
+- Use absolute paths within the authorized workspace / AGY project scope. Configuration is persistent. Preserve the caller’s restrictions. Report policy, sandbox, permission or runtime failures without expanding access or changing configuration.
+- The `antigravity/*` mapping selects the runtime. Legacy `antigravity-cli/*` sessions need a new chat.
 
-- Delegate with `sessions_spawn` using the exact requested `antigravity/*` model. Do not silently substitute another model or runtime.
-- Use the single native `antigravity` provider/harness and exact live model IDs. The former `antigravity-cli/*` backend is removed; never silently convert its sessions or select it as a fallback.
-- Let OpenClaw own spawn, yield/completion, sessions and routing. Do not invoke `agy` directly to create or manage OpenClaw subagents.
-- Preserve the caller's workspace and access restrictions. Do not change project roots, `addDirs`, sandbox settings or permissions to make a task succeed.
-- For AGY native file tools, use absolute paths inside the authorized OpenClaw workspace / AGY project scope. Do not assume relative paths will be accepted.
-- If AGY reports a validation, sandbox, permission or runtime failure, report it. Do not broaden authority or enable `dangerouslySkipPermissions` as a workaround.
-- Model selection is per task/spawn; plugin configuration is persistent and does not need to be rewritten for each model.
-
-Human setup and full configuration reference:
-
-https://github.com/claw0gang/antigravity-plugin/blob/main/docs/USER-GUIDE.md
+[User guide](https://github.com/claw0gang/antigravity-plugin/blob/main/docs/USER-GUIDE.md)

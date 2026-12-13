@@ -8,6 +8,7 @@ import {
   antigravityConfigSchema,
   resolveAntigravityPluginConfig,
 } from "./config.js";
+import { registerAntigravityUsageCli, registerAntigravityUsageCommand } from "./usage-cli.js";
 import { createAntigravityHarness } from "./harness/harness.js";
 import { AgyHostInventoryOwner } from "./inventory-scope.js";
 import {
@@ -22,9 +23,15 @@ const antigravityPlugin = definePluginEntry({
   configSchema: antigravityConfigSchema,
   register(api: OpenClawPluginApi) {
     // OpenClaw intentionally withholds api.runtime from metadata/setup-only loads.
-    if (api.registrationMode === "cli-metadata" || api.registrationMode === "setup-only") return;
+    if (api.registrationMode === "setup-only") return;
+    if (api.registrationMode === "cli-metadata") {
+      registerAntigravityUsageCli(api);
+      return;
+    }
     assertOpenClawCompatibility(api);
     const config = resolveAntigravityPluginConfig(api.pluginConfig);
+    registerAntigravityUsageCli(api);
+    registerAntigravityUsageCommand(api, config.command);
     const inventoryOwner = new AgyHostInventoryOwner({ pluginConfig: config });
     const nativeCatalogControls = supportsNativeCatalogControls(api.runtime.version);
     const providerOptions = { pluginConfig: config, inventoryOwner, nativeCatalogControls };
@@ -46,6 +53,7 @@ const antigravityPlugin = definePluginEntry({
         nativeCatalogControls,
         sessionRuntime,
         hostContracts,
+        warn: (message) => api.logger.warn(message),
       }),
     );
   },

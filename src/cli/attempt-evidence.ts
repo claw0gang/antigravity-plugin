@@ -34,6 +34,7 @@ export type AttemptEvidence = {
   contextOccupancy?: { tokens: number; source: string };
   terminal: {
     nativeStatus?: string;
+    nativeStartupError?: "unknown_agent" | "other";
     nativeTimeout?: boolean;
     nativeCriticalWarning?: boolean;
     deniedActions?: number;

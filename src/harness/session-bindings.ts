@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { asRecord } from "../record.js";
 import { guardSessionAuthority, sessionPatchAuthority, type SessionOwnerAssertion,
   type AntigravitySessionRuntime, type RuntimeSessionEntry } from "../host/session-runtime.js";
 export type { AntigravitySessionRuntime } from "../host/session-runtime.js";
@@ -24,6 +25,8 @@ export type AntigravitySessionBinding = CanonicalIdentity & {
   scopeKey: string;
   epoch: string;
   lifecycleRevision: string;
+  /** Tool selection established when this exact native conversation was created. */
+  nativePolicy?: string;
 };
 type Envelope = CanonicalIdentity & {
   schema: typeof SCHEMA;
@@ -31,8 +34,8 @@ type Envelope = CanonicalIdentity & {
   epoch: string;
   lifecycleRevision: string;
   binding?: AntigravitySessionBinding;
-  activeAttempt?: { token: string; modelId: string; scopeKey: string };
-  lastSettledAttempt?: { token: string; modelId: string; scopeKey: string; conversationId?: string };
+  activeAttempt?: { token: string; modelId: string; scopeKey: string; nativePolicy?: string };
+  lastSettledAttempt?: { token: string; modelId: string; scopeKey: string; conversationId?: string; nativePolicy?: string };
   resetPending?: true;
 };
 
@@ -49,6 +52,7 @@ export type AntigravitySessionLease = Readonly<CanonicalIdentity & {
   token: string;
   modelId: string;
   scopeKey: string;
+  nativePolicy?: string;
   binding?: AntigravitySessionBinding;
   assertActive: SessionOwnerAssertion;
   /** Fresh full-entry validation; the synchronous guard owns only local/host authority. */
@@ -57,6 +61,8 @@ export type AntigravitySessionLease = Readonly<CanonicalIdentity & {
 export type BeginAntigravitySessionAttempt = AntigravityOpenClawSession & {
   modelId: string;
   scopeKey: string;
+  /** Required native grants for this attempt, when enforcement is necessary. */
+  nativePolicy?: string;
   assertActive: SessionOwnerAssertion;
 };
 export type BindFreshAntigravitySessionParams = AntigravityOpenClawSession & {
@@ -73,15 +79,17 @@ function exactString(value: unknown, label: string): string {
   }
   return value;
 }
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : undefined;
-}
 function onlyKeys(value: Record<string, unknown>, keys: readonly string[]): void {
   if (Object.keys(value).some((key) => !keys.includes(key))) throw new Error("unknown binding schema field");
 }
 const IDENTITY_KEYS = ["openclawSessionId", "openclawSessionKey", "agentId", "storePath"];
-const BINDING_KEYS = [...IDENTITY_KEYS, "schema", "harnessId", "epoch", "lifecycleRevision", "conversationId", "modelId", "scopeKey"];
+const BINDING_KEYS = [...IDENTITY_KEYS, "schema", "harnessId", "epoch", "lifecycleRevision", "conversationId", "modelId", "scopeKey", "nativePolicy"];
+function assertNativePolicyCompatible(binding: AntigravitySessionBinding | undefined, nativePolicy: string | undefined): void {
+  if (nativePolicy !== undefined) exactString(nativePolicy, "native tool policy");
+  if (binding && binding.nativePolicy !== nativePolicy) {
+    throw new Error("ANTIGRAVITY resume native tool policy changed or is unproven; explicit host reset or validated migration required");
+  }
+}
 function canonicalIdentity(params: AntigravityOpenClawSession): CanonicalIdentity {
   return {
     openclawSessionId: exactString(params.openclawSessionId, "OpenClaw session id"),
@@ -114,10 +122,10 @@ function parseEnvelope(entry: RuntimeSessionEntry, identity: CanonicalIdentity):
   assertNativeSessionOwner(entry);
   const extensions = entry.pluginExtensions;
   if (extensions === undefined) return undefined;
-  const slots = record(extensions);
+  const slots = asRecord(extensions);
   if (!slots) throw invalid(identity.openclawSessionId);
   if (!Object.hasOwn(slots, ANTIGRAVITY_SESSION_BINDING_EXTENSION)) return undefined;
-  const raw = record(slots[ANTIGRAVITY_SESSION_BINDING_EXTENSION]);
+  const raw = asRecord(slots[ANTIGRAVITY_SESSION_BINDING_EXTENSION]);
   try {
     if (!raw) throw invalid(identity.openclawSessionId);
     // v1 cannot establish canonical lifecycle provenance. It is not
@@ -134,36 +142,41 @@ function parseEnvelope(entry: RuntimeSessionEntry, identity: CanonicalIdentity):
     if (raw.resetPending !== undefined && raw.resetPending !== true) throw invalid(identity.openclawSessionId);
     let binding: AntigravitySessionBinding | undefined;
     if (Object.hasOwn(raw, "binding")) {
-      const b = record(raw.binding);
+      const b = asRecord(raw.binding);
       if (!b || b.schema !== SCHEMA || b.harnessId !== "antigravity"
         || !sameIdentity(canonicalIdentity(b as CanonicalIdentity), identity)
         || b.epoch !== epoch || b.lifecycleRevision !== lifecycleRevision) throw invalid(identity.openclawSessionId);
       onlyKeys(b, BINDING_KEYS);
       binding = { ...identity, schema: SCHEMA, harnessId: "antigravity", epoch, lifecycleRevision,
         conversationId: exactString(b.conversationId, "AGY conversation id"),
-        modelId: exactString(b.modelId, "AGY exact model id"), scopeKey: exactString(b.scopeKey, "native binding scope") };
+        modelId: exactString(b.modelId, "AGY exact model id"), scopeKey: exactString(b.scopeKey, "native binding scope"),
+        ...(Object.hasOwn(b, "nativePolicy") ? { nativePolicy: exactString(b.nativePolicy, "native tool policy") } : {}) };
     }
     let activeAttempt: Envelope["activeAttempt"];
     if (Object.hasOwn(raw, "activeAttempt")) {
-      const a = record(raw.activeAttempt);
+      const a = asRecord(raw.activeAttempt);
       if (!a) throw invalid(identity.openclawSessionId);
-      onlyKeys(a, ["token", "modelId", "scopeKey"]);
+      onlyKeys(a, ["token", "modelId", "scopeKey", "nativePolicy"]);
       activeAttempt = { token: exactString(a.token, "attempt token"), modelId: exactString(a.modelId, "AGY exact model id"),
-        scopeKey: exactString(a.scopeKey, "native binding scope") };
-      if (raw.resetPending || (binding && (binding.modelId !== activeAttempt.modelId || binding.scopeKey !== activeAttempt.scopeKey))) {
+        scopeKey: exactString(a.scopeKey, "native binding scope"),
+        ...(Object.hasOwn(a, "nativePolicy") ? { nativePolicy: exactString(a.nativePolicy, "native tool policy") } : {}) };
+      if (raw.resetPending || (binding && (binding.modelId !== activeAttempt.modelId || binding.scopeKey !== activeAttempt.scopeKey
+        || binding.nativePolicy !== activeAttempt.nativePolicy))) {
         throw invalid(identity.openclawSessionId);
       }
     }
     let lastSettledAttempt: Envelope["lastSettledAttempt"];
     if (Object.hasOwn(raw, "lastSettledAttempt")) {
-      const settled = record(raw.lastSettledAttempt);
+      const settled = asRecord(raw.lastSettledAttempt);
       if (!settled || activeAttempt || raw.resetPending) throw invalid(identity.openclawSessionId);
-      onlyKeys(settled, ["token", "modelId", "scopeKey", "conversationId"]);
+      onlyKeys(settled, ["token", "modelId", "scopeKey", "conversationId", "nativePolicy"]);
       lastSettledAttempt = { token: exactString(settled.token, "settled token"), modelId: exactString(settled.modelId, "settled model"),
         scopeKey: exactString(settled.scopeKey, "settled scope"),
-        ...(Object.hasOwn(settled, "conversationId") ? { conversationId: exactString(settled.conversationId, "settled conversation") } : {}) };
+        ...(Object.hasOwn(settled, "conversationId") ? { conversationId: exactString(settled.conversationId, "settled conversation") } : {}),
+        ...(Object.hasOwn(settled, "nativePolicy") ? { nativePolicy: exactString(settled.nativePolicy, "settled native tool policy") } : {}) };
       if (lastSettledAttempt.conversationId !== binding?.conversationId
-        || (binding && (lastSettledAttempt.modelId !== binding.modelId || lastSettledAttempt.scopeKey !== binding.scopeKey))) {
+        || (binding && (lastSettledAttempt.modelId !== binding.modelId || lastSettledAttempt.scopeKey !== binding.scopeKey
+          || lastSettledAttempt.nativePolicy !== binding.nativePolicy))) {
         throw invalid(identity.openclawSessionId);
       }
     }
@@ -187,7 +200,7 @@ export class AntigravitySessionBindings {
     if (!this.#capabilities.atomicMutation?.evidence?.trim()
       || typeof this.#runtime.getSessionEntryAsync !== "function" || typeof this.#runtime.prepareSessionEntryPatch !== "function"
       || typeof this.#runtime.withCurrentSessionEntry !== "function") {
-      throw new Error("ANTIGRAVITY canonical session mutation requires qualified host cross-process snapshot CAS and prepared commit authority; t004/P05 qualification required before launch or reset");
+      throw new Error("ANTIGRAVITY canonical session mutation requires qualified host cross-process snapshot CAS and prepared commit authority; t004/P05 qualification required before launch");
     }
   }
   async #withCurrentEntry<T>(identity: CanonicalIdentity, consume: (entry: RuntimeSessionEntry) => T): Promise<T> {
@@ -222,11 +235,12 @@ export class AntigravitySessionBindings {
     if (!persisted) throw new Error(`failed to persist ANTIGRAVITY canonical session ${identity.openclawSessionId}; do not retry native inference`);
     return persisted;
   }
-  async resolve(params: AntigravityOpenClawSession): Promise<AntigravitySessionBinding | undefined> {
+  async resolve(params: AntigravityOpenClawSession, nativePolicy?: string): Promise<AntigravitySessionBinding | undefined> {
     const identity = canonicalIdentity(params);
     return await this.#withCurrentEntry(identity, (entry) => {
       const envelope = parseEnvelope(entry, identity);
       if (envelope?.resetPending) throw new Error("ANTIGRAVITY session reset is pending cancellation/drain; resume is blocked");
+      assertNativePolicyCompatible(envelope?.binding, nativePolicy);
       return envelope?.binding;
     });
   }
@@ -243,16 +257,22 @@ export class AntigravitySessionBindings {
       if (previous?.binding && (previous.binding.modelId !== modelId || previous.binding.scopeKey !== scopeKey)) {
         throw new Error("ANTIGRAVITY resume model or binding scope changed; explicit host reset or validated migration required");
       }
+      assertNativePolicyCompatible(previous?.binding, params.nativePolicy);
+      // Equality includes an absent selection: never carry a restricted grant
+      // through an invocation that does not select that same native policy.
       const envelope: Envelope = previous ?? { ...identity, schema: SCHEMA, harnessId: "antigravity",
         epoch: randomUUID(), lifecycleRevision: generation(entry) };
       const { lastSettledAttempt: _previousResult, ...current } = envelope;
-      return patchEnvelope(entry, { ...current, activeAttempt: { token, modelId, scopeKey } });
+      return patchEnvelope(entry, { ...current, activeAttempt: { token, modelId, scopeKey,
+        ...(params.nativePolicy !== undefined ? { nativePolicy: params.nativePolicy } : {}) } });
     });
     const envelope = parseEnvelope(persisted, identity)!;
     if (envelope.activeAttempt?.token !== token) throw new Error("ANTIGRAVITY canonical attempt claim was not persisted");
     let ended = false;
     const lease: AntigravitySessionLease = Object.freeze({ ...identity, token, epoch: envelope.epoch,
-      lifecycleRevision: envelope.lifecycleRevision, modelId, scopeKey, ...(envelope.binding ? { binding: Object.freeze(envelope.binding) } : {}),
+      lifecycleRevision: envelope.lifecycleRevision, modelId, scopeKey,
+      ...(envelope.activeAttempt.nativePolicy !== undefined ? { nativePolicy: envelope.activeAttempt.nativePolicy } : {}),
+      ...(envelope.binding ? { binding: Object.freeze(envelope.binding) } : {}),
       assertActive: guardSessionAuthority(params.assertActive, () => {
         if (ended) throw new Error("ANTIGRAVITY session attempt is retired");
       }),
@@ -274,7 +294,8 @@ export class AntigravitySessionBindings {
     const envelope = parseEnvelope(entry, lease);
     if (!envelope || envelope.resetPending || envelope.epoch !== lease.epoch
       || envelope.lifecycleRevision !== lease.lifecycleRevision || envelope.activeAttempt?.token !== lease.token
-      || envelope.activeAttempt.modelId !== lease.modelId || envelope.activeAttempt.scopeKey !== lease.scopeKey) {
+      || envelope.activeAttempt.modelId !== lease.modelId || envelope.activeAttempt.scopeKey !== lease.scopeKey
+      || envelope.activeAttempt.nativePolicy !== lease.nativePolicy) {
       throw new Error("ANTIGRAVITY session attempt generation is stale; callback and persistence revoked");
     }
     return envelope;
@@ -295,7 +316,8 @@ export class AntigravitySessionBindings {
         return null;
       }
       const binding: AntigravitySessionBinding = { ...identity, schema: SCHEMA, harnessId: "antigravity",
-        conversationId, modelId, scopeKey: lease.scopeKey, epoch: lease.epoch, lifecycleRevision: lease.lifecycleRevision };
+        conversationId, modelId, scopeKey: lease.scopeKey, epoch: lease.epoch, lifecycleRevision: lease.lifecycleRevision,
+        ...(lease.nativePolicy !== undefined ? { nativePolicy: lease.nativePolicy } : {}) };
       return patchEnvelope(entry, { ...envelope, binding });
     });
     assertActive();
@@ -316,10 +338,12 @@ export class AntigravitySessionBindings {
     if (!options.terminationConfirmed) return;
     await this.#patch(lease, options.assertCommitAllowed ?? (() => {}), (entry) => {
       const envelope = parseEnvelope(entry, lease);
-      if (!envelope || envelope.epoch !== lease.epoch || envelope.activeAttempt?.token !== lease.token) return null;
+      if (!envelope || envelope.epoch !== lease.epoch || envelope.activeAttempt?.token !== lease.token
+        || envelope.activeAttempt.nativePolicy !== lease.nativePolicy) return null;
       const { activeAttempt: _retired, ...rest } = envelope;
       return patchEnvelope(entry, { ...rest, lastSettledAttempt: { token: lease.token, modelId: lease.modelId, scopeKey: lease.scopeKey,
-        ...(envelope.binding ? { conversationId: envelope.binding.conversationId } : {}) } });
+        ...(envelope.binding ? { conversationId: envelope.binding.conversationId } : {}),
+        ...(lease.nativePolicy !== undefined ? { nativePolicy: lease.nativePolicy } : {}) } });
     });
   }
   /** Retired native callbacks cannot act, but this separate generation fence
@@ -331,72 +355,10 @@ export class AntigravitySessionBindings {
       const envelope = parseEnvelope(entry, lease);
       if (!envelope || envelope.resetPending || envelope.activeAttempt || envelope.epoch !== lease.epoch
         || envelope.lifecycleRevision !== lease.lifecycleRevision || envelope.lastSettledAttempt?.token !== lease.token
-        || envelope.lastSettledAttempt.modelId !== lease.modelId || envelope.lastSettledAttempt.scopeKey !== lease.scopeKey) {
+        || envelope.lastSettledAttempt.modelId !== lease.modelId || envelope.lastSettledAttempt.scopeKey !== lease.scopeKey
+        || envelope.lastSettledAttempt.nativePolicy !== lease.nativePolicy) {
         throw new Error("ANTIGRAVITY final result generation is stale or not settled; delivery revoked");
       }
     });
   }
-  /** The caller supplies qualified host cancellation/drain, including other
-   * processes. Metadata retirement precedes drain; failure leaves a tombstone.
-   */
-  async clear(params: AntigravityOpenClawSession & {
-    cancelAndDrain?: () => Promise<void>;
-    /** One shared reset budget, including both host commits and cancellation/drain. */
-    timeoutMs?: number;
-  }): Promise<boolean> {
-    this.#assertAtomic();
-    const identity = canonicalIdentity(params);
-    const cancelAndDrain = params.cancelAndDrain;
-    if (!cancelAndDrain) throw new Error("ANTIGRAVITY reset requires qualified host cancellation/drain before clearing its native binding");
-    const timeoutMs = params.timeoutMs ?? 6_000;
-    if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 6_000) {
-      throw new Error("ANTIGRAVITY reset timeout must be finite, positive and at most 6000 ms");
-    }
-    const deadline = performance.now() + timeoutMs;
-    let active = true;
-    const timedOut = () => new Error("ANTIGRAVITY reset timed out; host cancellation/drain is unconfirmed and late metadata commits are revoked");
-    const assertCommitAllowed = () => {
-      if (!active || performance.now() >= deadline) throw timedOut();
-    };
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const timeout = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => { active = false; reject(timedOut()); }, timeoutMs);
-    });
-    const work = async (): Promise<boolean> => {
-      const resetEpoch = randomUUID();
-      let removed = false;
-      await this.#patch(identity, assertCommitAllowed, (entry) => {
-        if (entry.pluginExtensions !== undefined && !record(entry.pluginExtensions)) throw invalid(identity.openclawSessionId);
-        let previous: Envelope | undefined;
-        try { previous = parseEnvelope(entry, identity); }
-        catch { /* Explicit qualified reset is also the remedy for malformed/legacy metadata. */ }
-        if (previous?.resetPending) throw new Error("ANTIGRAVITY reset already pending; explicit host reconciliation required");
-        removed = Boolean(previous?.binding) || (!previous && Object.hasOwn(entry.pluginExtensions ?? {}, ANTIGRAVITY_SESSION_BINDING_EXTENSION));
-        // Re-epoch the retained binding while pending reset; old leases are now
-        // irrevocably stale even when this same logical session is recreated.
-        return patchEnvelope(entry, { ...identity, schema: SCHEMA, harnessId: "antigravity", epoch: resetEpoch,
-          lifecycleRevision: generation(entry), resetPending: true,
-          ...(previous?.binding ? { binding: { ...previous.binding, epoch: resetEpoch } } : {}) });
-      });
-      assertCommitAllowed();
-      await cancelAndDrain();
-      assertCommitAllowed();
-      await this.#patch(identity, assertCommitAllowed, (entry) => {
-        const envelope = parseEnvelope(entry, identity);
-        if (!envelope || envelope.epoch !== resetEpoch || !envelope.resetPending) throw new Error("ANTIGRAVITY reset generation changed while draining");
-        const { binding: _removed, resetPending: _pending, ...tombstone } = envelope;
-        return patchEnvelope(entry, tombstone);
-      });
-      assertCommitAllowed();
-      return removed;
-    };
-    try { return await Promise.race([work(), timeout]); }
-    finally {
-      // The external cancellation callback may still run. This revokes only
-      // our metadata authority; it never claims that external work was stopped.
-      active = false;
-      if (timer !== undefined) clearTimeout(timer);
-    }
-  }
 }
-

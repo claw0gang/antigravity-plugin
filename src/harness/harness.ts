@@ -1,6 +1,8 @@
+import { isAbsolute } from "node:path";
 import type { AgentHarnessAttemptParamsV2, AgentHarnessV2 } from "../host/types.js";
 import { agentHarnessAttemptTerminal } from "../host/terminal.js";
-import type { AntigravityPluginConfig } from "../config.js";
+import { parseAgyPrintTimeoutMs, type AntigravityPluginConfig } from "../config.js";
+import { prepareOpenClawEnvironment } from "../host/attempt.js";
 import { agyEffortMetadata, deriveAgyNativeModelCapabilities } from "./model-capabilities.js";
 import { AgyInventoryError } from "../inventory.js";
 import { InvocationScopeError } from "../cli/invocation-scope.js";
@@ -12,12 +14,12 @@ import {
 } from "./session-bindings.js";
 import type { AntigravityHostContracts } from "./host-contracts.js";
 import {
-  AntigravityNativeAgentCarrierManager,
+  acquireAntigravityNativeAgentCarrier,
   type AntigravityNativeAgentCarrierLease,
 } from "./native-agent-carrier.js";
-import { ANTIGRAVITY_OPENCLAW_SAFE_DENY_TOOLS } from "./tool-policy.js";
+import { ANTIGRAVITY_OPENCLAW_SAFE_DENY_TOOLS, requiresAgyToolSelection } from "./tool-policy.js";
 import { persistAntigravityCompletedAssistant } from "./transcript-result.js";
-import { appendDiagnostic, terminalDiagnostic } from "./diagnostics.js";
+import { appendDiagnostic, assertFinalAuthority, deliveryFailureStage, reportTerminalFailure, terminalDiagnostic } from "./diagnostics.js";
 import { buildAntigravityFailureResult } from "./result.js";
 
 export type CreateAntigravityHarnessOptions = AgyHostInventoryOptions & {
@@ -25,6 +27,7 @@ export type CreateAntigravityHarnessOptions = AgyHostInventoryOptions & {
   sessionRuntime: AntigravitySessionRuntime;
   hostContracts?: AntigravityHostContracts;
   nativeCatalogControls?: boolean;
+  warn?: (message: string) => void;
 };
 
 /**
@@ -58,16 +61,12 @@ export function normalizeCarrierEnforcedSafeDenies(
   if (JSON.stringify(requested) !== JSON.stringify(enforced)) {
     throw new Error("ANTIGRAVITY native carrier does not match the exact OpenClaw safe-deny set");
   }
-  // OpenClaw has already reduced its restrictive-policy summary to the exact
-  // deny names this harness certifies. The generated AGY agent definition
-  // enforces those native equivalents. Consume both representations of that
-  // same policy before the generic projector evaluates any remaining,
-  // independently-authored restrictions.
+  if (requiresAgyToolSelection(requested) && !lease.nativePolicy) {
+    throw new Error("ANTIGRAVITY tool-selection policy reached execution without its conversation grant");
+  }
+  // The remaining restriction can represent a mixed deny or a finite allowlist.
   const normalized = { ...attempt };
   delete normalized.pluginHarnessToolPolicySafeDeniedTools;
-  if (normalized.pluginHarnessToolPolicyRestricted === true) {
-    delete normalized.pluginHarnessToolPolicyRestricted;
-  }
   return normalized;
 }
 
@@ -116,7 +115,6 @@ export function createAntigravityHarness(
   const sessionBindings = new AntigravitySessionBindings(options.sessionRuntime, {
     ...(options.hostContracts ? { atomicMutation: options.hostContracts.sessionMutation } : {}),
   });
-  const carrierManager = new AntigravityNativeAgentCarrierManager();
 
   return {
     id: "antigravity",
@@ -174,58 +172,81 @@ export function createAntigravityHarness(
           attempt.resolvedApiKey) {
         throw new Error("ANTIGRAVITY uses its native login and cannot forward the selected OpenClaw credential");
       }
+      if (!options.pluginConfig.project) {
+        throw new Error("ANTIGRAVITY requires a dedicated AGY project ID in plugins.entries.antigravity.config.project");
+      }
+      if (!attempt.workspaceDir || !isAbsolute(attempt.workspaceDir) ||
+          (attempt.cwd !== undefined && !isAbsolute(attempt.cwd))) {
+        throw new Error("ANTIGRAVITY requires an absolute prepared workspace and working directory");
+      }
       const legacyNormalized = normalizeOpenClawLegacyContextEngineAttempt(attempt);
-      const lease = carrierManager.acquire(legacyNormalized);
+      const startedMonoMs = performance.now();
+      const deadline = startedMonoMs + Math.min(attempt.timeoutMs ?? Infinity, parseAgyPrintTimeoutMs(options.pluginConfig.printTimeout));
+      let preparedEnvironment: NodeJS.ProcessEnv | undefined;
+      const lease = await acquireAntigravityNativeAgentCarrier(legacyNormalized, () => {
+        preparedEnvironment = prepareOpenClawEnvironment(legacyNormalized);
+        return preparedEnvironment;
+      }, deadline);
+      let policyNormalized: AgentHarnessAttemptParamsV2;
+      let result: Awaited<ReturnType<typeof runAntigravityAttempt>>;
       try {
         if (lease && options.pluginConfig.agent) {
           throw new Error(
             "ANTIGRAVITY cannot combine plugin config.agent with the generated OpenClaw policy/system carrier",
           );
         }
-        const policyNormalized = normalizeCarrierEnforcedSafeDenies(legacyNormalized, lease);
+        policyNormalized = normalizeCarrierEnforcedSafeDenies(legacyNormalized, lease);
         const pluginConfig = bindCarrierPluginConfig(options.pluginConfig, lease);
         const hostContracts = bindCarrierHostContracts(options.hostContracts, lease);
-        const result = await runAntigravityAttempt({
+        result = await runAntigravityAttempt({
           attempt: policyNormalized,
+          startedMonoMs,
+          ...(preparedEnvironment ? { preparedEnvironment } : {}),
           pluginConfig,
           sessionBindings,
+          ...(lease?.nativePolicy ? { nativePolicy: lease.nativePolicy } : {}),
           inventory: inventoryOwner.inventory,
           nativeEffortControls: options.nativeCatalogControls === true,
           ...(hostContracts ? { hostContracts } : {}),
         });
-        try {
-          // Keep transcript durability independent from ordinary delivery.
-          // Revalidate immediately before the public strict append; the append
-          // separately rejects a session-id rebound at its commit boundary.
-          await result.antigravityDeliveryGuard?.();
-          await persistAntigravityCompletedAssistant({
-            attempt: policyNormalized,
-            result,
-          });
-          await result.antigravityDeliveryGuard?.();
-          return result;
-        } catch (error) {
-          const diagnostic = appendDiagnostic(terminalDiagnostic(result.terminal), "delivery", error, result.antigravityEvidence);
-          // No assistant payload (even a synthetic explanation) is authorized
-          // by a failed fence. Let the host project the terminal diagnostic.
-          return {
-            ...buildAntigravityFailureResult({
-              attempt: policyNormalized,
-              evidence: result.antigravityEvidence,
-              error: diagnostic,
-              suppressNativeOutput: true,
-              terminal: agentHarnessAttemptTerminal.setFailure(result.terminal, {
-                source: "prompt",
-                error: diagnostic,
-              }),
-            }),
-            replayMetadata: { hadPotentialSideEffects: true, replaySafe: false },
-            currentAttemptReplayMetadata: { hadPotentialSideEffects: true, replaySafe: false },
-          };
-        }
       } finally {
-        lease?.release();
+        await lease?.release();
       }
+      try {
+        // Keep transcript durability independent from ordinary delivery.
+        // Revalidate immediately before the strict identity-bound append; the append
+        // separately rejects a session-id rebound at its commit boundary.
+        await assertFinalAuthority(() => result.antigravityDeliveryGuard?.());
+        const transcript = await persistAntigravityCompletedAssistant({
+          attempt: policyNormalized,
+          result,
+        });
+        await assertFinalAuthority(() => result.antigravityDeliveryGuard?.());
+        if (transcript.owned) {
+          result.assistantTranscriptOwned = true;
+          if (transcript.idempotencyKey) result.assistantTranscriptIdempotencyKey = transcript.idempotencyKey;
+        }
+      } catch (error) {
+        const diagnostic = appendDiagnostic(terminalDiagnostic(result.terminal), deliveryFailureStage(error), error, result.antigravityEvidence);
+        // No assistant payload (even a synthetic explanation) is authorized
+        // by a failed fence. Let the host project the terminal diagnostic.
+        result = {
+          ...buildAntigravityFailureResult({
+            attempt: policyNormalized,
+            evidence: result.antigravityEvidence,
+            error: diagnostic,
+            suppressNativeOutput: true,
+            terminal: agentHarnessAttemptTerminal.setFailure(result.terminal, {
+              source: "prompt",
+              error: diagnostic,
+            }),
+          }),
+          replayMetadata: { hadPotentialSideEffects: true, replaySafe: false },
+          currentAttemptReplayMetadata: { hadPotentialSideEffects: true, replaySafe: false },
+        };
+      }
+      reportTerminalFailure(result.terminal, result.antigravityEvidence, options.warn);
+      return result;
     },
 
     readModelCatalogReadiness(ctx) {
@@ -242,7 +263,7 @@ export function createAntigravityHarness(
           const params = agyEffortMetadata(model);
           return {
             id: model.id, name: model.name, provider: "antigravity", nativeRuntime: "antigravity",
-            reasoning: deriveAgyNativeModelCapabilities(model.id, models).reasoning,
+            reasoning: deriveAgyNativeModelCapabilities(model).reasoning,
             ...(params === undefined ? {} : { params }),
           };
         });

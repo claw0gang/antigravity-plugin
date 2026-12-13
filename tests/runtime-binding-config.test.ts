@@ -10,8 +10,8 @@ type ModelEntry = {
 
 type ExampleConfig = {
   agents?: {
-    defaults?: {
-      models?: Record<string, ModelEntry>;
+    entries?: {
+      main?: { models?: Record<string, ModelEntry> };
     };
   };
   models?: {
@@ -27,7 +27,7 @@ function loadExampleConfig(): ExampleConfig {
 }
 
 test("example binds antigravity/* to the native harness and exposes no Gemini aliases", () => {
-  const models = loadExampleConfig().agents?.defaults?.models;
+  const models = loadExampleConfig().agents?.entries?.main?.models;
   assert.equal(models?.["antigravity/*"]?.agentRuntime?.id, "antigravity");
   for (const id of [
     "gemini-high",

@@ -42,13 +42,28 @@ export async function hashFiles(root, names) {
   return entries;
 }
 
+// Local host qualification is separate from the portable build and test suite.
+const hostOnly = new Set([
+  "tests/qualification-inputs.test.ts",
+  "tests/qualification-trust.test.ts",
+  "tests/qualification.test.ts",
+  "tools/qualification-adapter.mjs",
+  "tools/qualification-core.mjs",
+  "tools/qualification-imports.mjs",
+  "tools/qualification-inputs.mjs",
+  "tools/qualification-plan.example.json",
+  "tools/qualification-run.mjs",
+  "tools/qualification-trust.mjs",
+  "tools/qualification.mjs"
+]);
+
 export async function publicFiles(root) {
   const config = await readJson(path.join(root, "public-export.json"));
   if (config.schemaVersion !== 1 || !Array.isArray(config.files) || !config.files.length) throw new Error("Invalid public export allowlist");
   if (new Set(config.files).size !== config.files.length) throw new Error("Duplicate public export entry");
   for (const name of config.files) {
     relativePath(name);
-    if (name.split("/").some((part) => [".git", ".state", "ops", "operations", "node_modules", "dist"].includes(part)) ||
+    if (hostOnly.has(name) || name.split("/").some((part) => [".git", ".state", "ops", "operations", "node_modules", "dist"].includes(part)) ||
         name.split("/").some((part) => part === ".env" || part.startsWith(".env.")) ||
         /(?:^|\/)(?:FRESH-SESSION-HANDOVER|P02T\d+-SOURCE)\.md$/.test(name)) throw new Error(`Private/generated path in public export: ${name}`);
     if (!(await lstat(path.join(root, name))).isFile()) throw new Error(`Public allowlist must name individual regular files: ${name}`);
@@ -62,7 +77,7 @@ export async function publicFiles(root) {
     });
     if (!info) continue;
     for (const name of await filesUnder(root, [directory])) {
-      if (!config.files.includes(name)) throw new Error(`Compiler/test/tool input missing from public allowlist: ${name}`);
+      if (!hostOnly.has(name) && !config.files.includes(name)) throw new Error(`Compiler/test/tool input missing from public allowlist: ${name}`);
     }
   }
   return filesUnder(root, config.files);

@@ -42,6 +42,7 @@ registerHooks({
   },
 });
 
+const { deliveryFailureStage } = await import("../src/harness/diagnostics.ts");
 const { persistAntigravityCompletedAssistant } =
   await import("../src/harness/transcript-result.ts");
 import type { OpenClawTranscriptAppendParams } from "../src/host/transcript.ts";
@@ -65,7 +66,12 @@ function completedResult(text = "native answer"): AntigravityAttemptResult {
     toolMetas: [],
     lastAssistant: undefined,
     currentAttemptAssistant: undefined,
-    currentAttemptCompletedAssistant: undefined,
+    currentAttemptCompletedAssistant: {
+      role: "assistant", content: [{ type: "text", text }], api: "openai-responses",
+      provider: "antigravity", model: "gemini-3.8-flash-low", stopReason: "stop", timestamp: 1234,
+      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+    },
     didSendViaMessagingTool: false,
     didDeliverSourceReplyViaMessageTool: false,
     messagingToolSentTexts: [],
@@ -151,13 +157,13 @@ test("completed native answer is persisted as canonical assistant under the admi
   const publishes: Array<Record<string, unknown>> = [];
   let activeChecks = 0;
 
+  const assertCurrent = () => { activeChecks += 1; };
   const persisted = await persistAntigravityCompletedAssistant({
     attempt: attempt({
-      assertActive: () => { activeChecks += 1; },
+      assertActive: assertCurrent,
       prepareText: (text) => `prepared:${text}`,
     }),
     result: completedResult("tool result 7709826d"),
-    now: () => 1234,
     runtime: {
       appendAssistant: async (input) => {
         appends.push(input);
@@ -180,6 +186,8 @@ test("completed native answer is persisted as canonical assistant under the admi
     storePath: "/tmp/openclaw-sessions.sqlite",
     config: {},
     idempotencyLookup: "scan",
+    runId: "run-123",
+    preparation: { source: assertCurrent },
     parentId: "user-entry",
     message: {
       role: "assistant",
@@ -272,7 +280,11 @@ test("revocation during transcript preparation prevents append and publication",
       async appendAssistant() { assert.fail("revoked answer must not reach strict append"); },
       async publishUpdate() { assert.fail("revoked answer must not publish a transcript update"); },
     },
-  }), /session revoked during preparation/u);
+  }), (error) => {
+    assert.match(String(error), /session revoked during preparation/u);
+    assert.equal(deliveryFailureStage(error), "final_authority");
+    return true;
+  });
   assert.equal(checks, 1);
 });
 
@@ -357,4 +369,47 @@ test("notification failure cannot invalidate an already committed assistant row"
   assert.equal(persisted.owned, true);
   assert.equal(persisted.idempotencyKey, "antigravity-assistant:run-123");
   assert.equal(persisted.completedAssistant?.role, "assistant");
+});
+
+test("foreign admission coordinates cannot redirect a settled assistant", async () => {
+  for (const mismatch of [{ storePath: "" }, { sessionKey: "agent:main:other" },
+    { sessionId: "other" }, { agentId: "other" }, { entryId: "" }]) {
+    const current = attempt();
+    const receipt = current.userTurnTranscriptRecorder!.getAdmissionReceipt()!;
+    const input = { ...current, userTurnTranscriptRecorder: {
+      ...current.userTurnTranscriptRecorder!, getAdmissionReceipt: () => ({ ...receipt, ...mismatch }),
+    } };
+    await assert.rejects(persistAntigravityCompletedAssistant({
+      attempt: input, result: completedResult(), runtime: {
+        async appendAssistant() { assert.fail("foreign admission must not append"); },
+        async publishUpdate() { assert.fail("foreign admission must not publish"); },
+      },
+    }), /admission does not match/);
+  }
+});
+
+test("the admitted physical transcript store survives a logical store locator", async () => {
+  const current = attempt();
+  const input = { ...current, sessionTarget: { ...current.sessionTarget!, storePath: "/logical/sessions.json" } };
+  await persistAntigravityCompletedAssistant({ attempt: input, result: completedResult(), runtime: {
+    async appendAssistant(params) {
+      assert.equal(params.storePath, "/tmp/openclaw-sessions.sqlite");
+      return appended(params);
+    },
+    async publishUpdate(params) { assert.equal(params.storePath, "/tmp/openclaw-sessions.sqlite"); },
+  } });
+});
+
+test("a retired host owner prevents a prepared fresh append from committing", async () => {
+  let active = true;
+  const input = attempt({ assertActive() { if (!active) throw new Error("owner retired"); } });
+  await assert.rejects(persistAntigravityCompletedAssistant({ attempt: input, result: completedResult(), runtime: {
+    async appendAssistant(params) {
+      assert.equal(params.preparation.source, input.hostCapabilities.assertActive);
+      active = false;
+      params.preparation.source();
+      assert.fail("revoked owner cannot commit");
+    },
+    async publishUpdate() { assert.fail("revoked owner cannot notify"); },
+  } }), /owner retired/);
 });

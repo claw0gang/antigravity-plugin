@@ -12,11 +12,12 @@ import {
 import type { AntigravityNativeAgentCarrierLease } from "../src/harness/native-agent-carrier.ts";
 import { ANTIGRAVITY_OPENCLAW_SAFE_DENY_TOOLS } from "../src/harness/tool-policy.ts";
 import { AntigravitySessionBindings } from "../src/harness/session-bindings.ts";
+import { projectAntigravityHostContext } from "../src/harness/context-projection.ts";
 
 function createRuntime() { return createSourceSessionRuntime([]); }
 
-function createHarness() {
-  return createAntigravityHarness({ hostContracts: sourceHostContracts(), pluginConfig: resolveAntigravityPluginConfig(undefined), sessionRuntime: createRuntime().runtime });
+function createHarness(config: unknown = { project: "fixture-project" }) {
+  return createAntigravityHarness({ hostContracts: sourceHostContracts(), pluginConfig: resolveAntigravityPluginConfig(config), sessionRuntime: createRuntime().runtime });
 }
 
 test("harness owns antigravity provider and declares exact qualified safe-deny parity", () => {
@@ -31,23 +32,23 @@ test("harness owns antigravity provider and declares exact qualified safe-deny p
   assert.deepEqual(harness.supports({ provider: "antigravity", modelId: "gemini-3.8-flash-high", requestedRuntime: "auto", providerOwnerStatus: "owned", providerOwnerPluginIds: ["antigravity"], modelProvider: { requestTransportOverrides: "none" } }), { supported: true, priority: 100 });
 });
 
-test("qualified safe-deny carrier consumes the matching restrictive-policy summary only", () => {
+test("a matching safe deny never clears a separate restrictive host policy", () => {
   const attempt = {
     pluginHarnessToolPolicyRestricted: true,
-    pluginHarnessToolPolicySafeDeniedTools: ["sessions_spawn", "message"],
+    pluginHarnessToolPolicySafeDeniedTools: ["gateway", "session_status"],
     disableTools: true,
   } as unknown as Parameters<typeof normalizeCarrierEnforcedSafeDenies>[0];
   const lease = {
-    safeDeniedTools: ["message", "sessions_spawn"],
+    safeDeniedTools: ["session_status", "gateway"],
   } as unknown as AntigravityNativeAgentCarrierLease;
 
   const normalized = normalizeCarrierEnforcedSafeDenies(attempt, lease);
   assert.notEqual(normalized, attempt);
-  assert.equal(normalized.pluginHarnessToolPolicyRestricted, undefined);
+  assert.equal(normalized.pluginHarnessToolPolicyRestricted, true);
   assert.equal(normalized.pluginHarnessToolPolicySafeDeniedTools, undefined);
   assert.equal(normalized.disableTools, true);
   assert.equal(attempt.pluginHarnessToolPolicyRestricted, true);
-  assert.deepEqual(attempt.pluginHarnessToolPolicySafeDeniedTools, ["sessions_spawn", "message"]);
+  assert.deepEqual(attempt.pluginHarnessToolPolicySafeDeniedTools, ["gateway", "session_status"]);
 
   const bareRestricted = {
     pluginHarnessToolPolicyRestricted: true,
@@ -153,14 +154,14 @@ test("native login without an invented host credential reaches ordinary attempt 
   for (const auth of [{}]) {
     const reached = new Error("SIMULATED: ordinary attempt preparation reached");
     const attempt = {
-      ...auth,
+      ...auth, workspaceDir: "/fixture",
       get contextEngine() { throw reached; },
     } as unknown as Parameters<typeof harness.runAttempt>[0];
     await assert.rejects(harness.runAttempt(attempt), (error) => error === reached);
   }
 });
 
-test("reset removes only the canonical native binding and retains a generation tombstone", async () => {
+test("host reset retires the settled native binding without mutating another session", async () => {
   const { rows, runtime } = createRuntime();
   const identity = { openclawSessionId: "session-1", openclawSessionKey: "agent:main:child:1", agentId: "main", storePath: "/SIMULATED-session-store.json" };
   rows.set(identity.openclawSessionKey, {
@@ -174,19 +175,12 @@ test("reset removes only the canonical native binding and retains a generation t
   const lease = await bindings.beginAttempt({ ...identity, modelId: "fixture-model", scopeKey: "SIMULATED:scope", assertActive() {} });
   await bindings.bindFresh({ ...identity, modelId: "fixture-model", conversationId: "conversation-1", lease });
   await bindings.endAttempt(lease, { terminationConfirmed: true });
-  let drained = false;
-  await bindings.clear({ ...identity, async cancelAndDrain() {
-    await assert.rejects(() => bindings.resolve(identity), /reset.*pending/u);
-    drained = true;
-  } });
-  assert.equal(drained, true);
+  rows.set(identity.openclawSessionKey, { sessionId: identity.openclawSessionId,
+    lifecycleRevision: "SIMULATED:host-reset", pluginExtensions: { other: { keep: true } } });
   assert.equal(await bindings.resolve(identity), undefined);
+  await assert.rejects(() => bindings.assertResultCurrent(lease), /delivery revoked/);
   const extensions = rows.get(identity.openclawSessionKey)?.pluginExtensions;
-  assert.deepEqual(extensions?.other, { keep: true });
-  assert.equal(extensions?.antigravity?.schema, "antigravity-native-session-binding/v2");
-  assert.notEqual(extensions?.antigravity?.epoch, lease.epoch);
-  assert.equal(extensions?.antigravity?.binding, undefined);
-  assert.equal(extensions?.antigravity?.activeAttempt, undefined);
+  assert.deepEqual(extensions, { other: { keep: true } });
   assert.deepEqual(rows.get("agent:main:child:other"), beforeOther);
 });
 
@@ -197,4 +191,67 @@ test("OpenClaw owns reset; Antigravity has no hook invoked for unrelated session
 test("canonical session deletion owns binding deletion without a side-store hook", () => {
   const harness = createHarness();
   assert.equal(harness.withSessionDeletion, undefined);
+});
+
+test("native execution requires the configured project and prepared absolute workspace before any native work", async () => {
+  for (const config of [{}, { newProject: true }, { addDirs: ["/fixture"] }]) {
+    await assert.rejects(createHarness(config).runAttempt({ workspaceDir: "/fixture" } as never), /dedicated AGY project/);
+  }
+  for (const attempt of [{}, { workspaceDir: "relative" }, { workspaceDir: "/fixture", cwd: "relative" }]) {
+    await assert.rejects(createHarness().runAttempt(attempt as never), /absolute prepared workspace/);
+  }
+});
+
+const hiddenChildDenies = [
+  "gateway", "agents_list", "openclaw", "session_status", "progress_card",
+  "automations", "message", "sessions_send", "conversations_list",
+  "conversations_send", "conversations_turn",
+];
+const hiddenLeafDenies = [
+  ...hiddenChildDenies, "subagents", "sessions_list", "sessions_history", "sessions_search", "sessions_spawn",
+];
+
+test("ordinary hidden children project in fresh and resume phases with their exact native policy lease", () => {
+  const harness = createHarness();
+  for (const denied of [hiddenChildDenies, hiddenLeafDenies]) {
+    for (const name of denied) assert.ok(harness.conversationToolPolicySafeDenyTools?.includes(name), name);
+    const attempt = {
+      prompt: "Read and write the ordinary child workspace.",
+      hostCapabilities: { assertActive() {} },
+      pluginHarnessToolPolicyRestricted: false,
+      pluginHarnessToolPolicySafeDeniedTools: denied,
+    } as unknown as Parameters<typeof normalizeCarrierEnforcedSafeDenies>[0];
+    const lease = {
+      safeDeniedTools: [...denied].reverse(),
+      nativePolicy: "SIMULATED:qualified-native-file-tools",
+    } as unknown as AntigravityNativeAgentCarrierLease;
+    const normalized = normalizeCarrierEnforcedSafeDenies(attempt, lease);
+    assert.equal(normalized.pluginHarnessToolPolicySafeDeniedTools, undefined);
+    assert.equal(normalized.pluginHarnessToolPolicyRestricted, false);
+    for (const phase of ["fresh", "resume"] as const) {
+      assert.equal(projectAntigravityHostContext(normalized, { phase }).prompt, attempt.prompt);
+    }
+    assert.deepEqual(attempt.pluginHarnessToolPolicySafeDeniedTools, denied);
+  }
+});
+
+test("hidden child policy needs a native grant binding and retains independent restrictions", () => {
+  const attempt = {
+    prompt: "Read and write the ordinary child workspace.",
+    hostCapabilities: { assertActive() {} },
+    pluginHarnessToolPolicySafeDeniedTools: hiddenLeafDenies,
+  } as unknown as Parameters<typeof normalizeCarrierEnforcedSafeDenies>[0];
+  const missingPolicy = { safeDeniedTools: hiddenLeafDenies } as unknown as AntigravityNativeAgentCarrierLease;
+  assert.throws(() => normalizeCarrierEnforcedSafeDenies(attempt, undefined), /native carrier/);
+  assert.throws(() => normalizeCarrierEnforcedSafeDenies(attempt, missingPolicy), /tool-selection policy|native.*policy|native.*carrier/i);
+  const lease = {
+    ...missingPolicy, nativePolicy: "SIMULATED:qualified-native-file-tools",
+  } as AntigravityNativeAgentCarrierLease;
+  const restricted = normalizeCarrierEnforcedSafeDenies({
+    ...attempt, pluginHarnessToolPolicyRestricted: true,
+  }, lease);
+  assert.equal(restricted.pluginHarnessToolPolicyRestricted, true);
+  for (const phase of ["fresh", "resume"] as const) {
+    assert.throws(() => projectAntigravityHostContext(restricted, { phase }), /pluginHarnessToolPolicyRestricted/);
+  }
 });

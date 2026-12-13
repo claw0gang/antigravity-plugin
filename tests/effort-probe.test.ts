@@ -67,7 +67,7 @@ test("replay recorded 1.5.17 metadata: high-to-low uses model-only discovery and
   assert.equal(resolved.selectedEffort?.effort, "low");
   assert.equal(f.calls.length, 5);
   assert.deepEqual(f.calls.filter(call => call.effort !== null), [{ command: "/model", model: low.requestedModel, effort: "low" }]);
-  const argv = { config, modelId: resolved.modelId, prompt: "fixture", effort: resolved.selectedEffort! };
+  const argv = { config, modelId: resolved.modelId, effort: resolved.selectedEffort! };
   for (const args of [buildAgyHarnessFreshArgs(argv), buildAgyHarnessResumeArgs({ ...argv, conversationId: "exact-conversation" })]) {
     assert.equal(args[args.indexOf("--model") + 1], low.requestedModel);
     assert.equal(args[args.indexOf("--effort") + 1], "low");

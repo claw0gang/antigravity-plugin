@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 
 import { AgyProcessError, runAgyStreamProcess } from "../src/cli/agy-process.ts";
 
@@ -128,6 +129,40 @@ test("error terminal with nonzero exit remains an observed AGY failure result", 
 
   assert.equal(result.exitCode, 1);
   assert.equal(result.snapshot.result.status, "ERROR");
+});
+
+test("captured native startup failure retains category and exit without callbacks or binding", async () => {
+  const line = (await readFile(new URL("./fixtures/agy/1.5.26/startup-error.ndjson", import.meta.url), "utf8")).trim();
+  let callbacks = 0;
+  for (const [lines, exitCode, kind] of [
+    [[line], 1, "protocol"],
+    [[line], 0, "process_terminal_mismatch"],
+    [[line, line], 1, "protocol"],
+  ] as const) {
+    await assert.rejects(runAgyStreamProcess({
+      command: process.execPath, args: ["-e", nodeScript([...lines], exitCode, "console.error('error: unknown agent private-id')")],
+      expectedModelId: "model-1", expectedConversationId: "bound-id",
+      onEvent() { callbacks++; },
+    }), (error: unknown) => {
+      assert.ok(error instanceof AgyProcessError);
+      assert.equal(error.kind, kind);
+      assert.equal(error.evidence.conversationId, undefined);
+      assert.equal(error.evidence.nativeIdentityVerified, false);
+      assert.equal(error.evidence.deliveredOutput, false);
+      assert.equal(error.evidence.terminal.nativeStatus, "ERROR");
+      const qualified = exitCode !== 0 && lines.length === 1;
+      assert.equal(error.evidence.terminal.protocolComplete, qualified);
+      assert.equal(error.evidence.terminal.nativeStartupError, qualified ? "unknown_agent" : undefined);
+      assert.equal(error.evidence.termination.cleanupComplete, true);
+      if (qualified) {
+        assert.equal(error.evidence.termination.exitCode, 1);
+        assert.equal(error.stderr, "");
+      }
+      assert.doesNotMatch(error.message, /fixture-missing|private-id|bound-id/);
+      return true;
+    });
+  }
+  assert.equal(callbacks, 0);
 });
 
 test("external abort terminates the process", async () => {

@@ -1,3 +1,5 @@
+import { isRecord } from "./record.js";
+
 export type AntigravityMode = "accept-edits" | "plan";
 
 export type AntigravityPluginConfig = {
@@ -38,16 +40,6 @@ export function parseAgyPrintTimeoutMs(value: string): number {
   return milliseconds;
 }
 
-function asRecord(value: unknown): Record<string, unknown> {
-  if (value === undefined || value === null) {
-    return {};
-  }
-  if (typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("antigravity plugin config must be an object");
-  }
-  return value as Record<string, unknown>;
-}
-
 function optionalString(
   raw: Record<string, unknown>,
   key: string,
@@ -80,7 +72,7 @@ function booleanValue(
 function stringArray(raw: Record<string, unknown>, key: string): readonly string[] {
   const value = raw[key];
   if (value === undefined) {
-    return [];
+    return Object.freeze([]);
   }
   if (!Array.isArray(value)) {
     throw new Error(`antigravity config ${key} must be an array of paths`);
@@ -98,7 +90,8 @@ function stringArray(raw: Record<string, unknown>, key: string): readonly string
 }
 
 export function resolveAntigravityPluginConfig(value: unknown): AntigravityPluginConfig {
-  const raw = asRecord(value);
+  const raw = value ?? {};
+  if (!isRecord(raw)) throw new Error("antigravity plugin config must be an object");
   for (const key of Object.keys(raw)) {
     if (!ALLOWED_KEYS.has(key)) {
       throw new Error(`unknown antigravity config key: ${key}`);
@@ -113,7 +106,7 @@ export function resolveAntigravityPluginConfig(value: unknown): AntigravityPlugi
   const project = optionalString(raw, "project");
   const logFile = optionalString(raw, "logFile");
 
-  if (mode !== undefined && mode !== "accept-edits" && mode !== "plan") {
+  if (mode !== "accept-edits" && mode !== "plan") {
     throw new Error("antigravity config mode must be accept-edits or plan");
   }
   if (project !== undefined && !AGY_PROJECT_ID.test(project)) {
@@ -132,7 +125,7 @@ export function resolveAntigravityPluginConfig(value: unknown): AntigravityPlugi
     dangerouslySkipPermissions: booleanValue(raw, "dangerouslySkipPermissions", false),
     newProject,
     addDirs: stringArray(raw, "addDirs"),
-    ...(mode ? { mode } : {}),
+    mode,
     ...(agent ? { agent } : {}),
     ...(project ? { project } : {}),
     ...(logFile ? { logFile } : {}),

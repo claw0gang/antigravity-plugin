@@ -9,6 +9,8 @@ import type { AgyDiscoveredModel } from "./harness/model-catalog.js";
 import { AgyHostInventoryOwner, resolveAgyHostInventoryOwner, type AgyHostInventoryOptions } from "./inventory-scope.js";
 import { agyEffortMetadata, deriveAgyNativeModelCapabilities, resolveAgyThinkingProfile } from "./harness/model-capabilities.js";
 
+import { createAgyUsageHooks } from "./usage.js";
+
 export const ANTIGRAVITY_PROVIDER_ID = "antigravity";
 
 // Required runtime fields use structural placeholders, never measured native
@@ -36,9 +38,11 @@ export type CreateAntigravityProviderOptions = AgyHostInventoryOptions & { nativ
  */
 export function buildAntigravityNativeRuntimeModel(
   model: AgyDiscoveredModel,
-  liveModels: readonly AgyDiscoveredModel[] = [model],
+  liveModels?: readonly AgyDiscoveredModel[],
 ): ProviderRuntimeModel {
-  const capabilities = deriveAgyNativeModelCapabilities(model.id, liveModels);
+  // Catalog callers already hold the live row. An explicit inventory remains authoritative.
+  const observed = liveModels ? liveModels.find(row => row.id === model.id) : model;
+  const capabilities = deriveAgyNativeModelCapabilities(observed);
   return {
     provider: ANTIGRAVITY_PROVIDER_ID,
     id: model.id,
@@ -53,11 +57,11 @@ export function buildAntigravityNativeRuntimeModel(
     params: { antigravityInventoryMetadata: {
       source: "agy models --output-format json",
       modalities: { certainty: "unknown", structuralInput: ["text"] },
-      reasoning: { certainty: model.effort ? "native-observation" : "adapter-contract", adjustable: capabilities.adjustableReasoning },
+      reasoning: { certainty: observed?.effort ? "native-observation" : "adapter-contract", adjustable: capabilities.adjustableReasoning },
       contextWindow: { certainty: "unknown", structuralPlaceholder: NATIVE_MODEL_CONTEXT_TOKENS },
       maxTokens: { certainty: "unknown", structuralPlaceholder: NATIVE_MODEL_CONTEXT_TOKENS },
       pricing: { certainty: "unknown", structuralZeros: true, free: false },
-    }, ...agyEffortMetadata(model) },
+    }, ...(observed && agyEffortMetadata(observed)) },
   };
 }
 
@@ -68,7 +72,7 @@ export function buildAntigravityProviderCatalog(
     baseUrl: NATIVE_CATALOG_BASE_URL,
     api: "openai-responses",
     models: models.map((model) => {
-      const runtimeModel = buildAntigravityNativeRuntimeModel(model, models);
+      const runtimeModel = buildAntigravityNativeRuntimeModel(model);
       return {
         id: runtimeModel.id,
         name: runtimeModel.name,
@@ -108,6 +112,7 @@ export function createAntigravityProvider(
     id: ANTIGRAVITY_PROVIDER_ID,
     label: "Google Antigravity native runtime",
     auth: [],
+    ...createAgyUsageHooks(options.pluginConfig.command),
 
     catalog: createAntigravityProviderCatalogHook(inventoryOwner, options.nativeCatalogControls === true),
 
@@ -130,7 +135,7 @@ export function createAntigravityProvider(
         ? await inventoryOwner.modelsWithEffort(ctx, [requestedId])
         : await inventoryOwner.models(ctx);
       const liveModel = models.find((model) => model.id === requestedId);
-      return liveModel ? buildAntigravityNativeRuntimeModel(liveModel, models) : undefined;
+      return liveModel ? buildAntigravityNativeRuntimeModel(liveModel) : undefined;
     },
   };
 }

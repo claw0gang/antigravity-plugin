@@ -4,7 +4,7 @@ export const AGY_SOURCE_CLI_PRELUDE = `
 const fs = require("node:fs");
 const args = process.argv.slice(2);
 if (args[0] === "--version") {
-  process.stdout.write("1.1.28\\n");
+  process.stdout.write("1.5.25\\n");
   process.exit(0);
 }
 if (args[0] === "--help") {

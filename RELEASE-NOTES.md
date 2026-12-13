@@ -1,12 +1,7 @@
-# Antigravity Plugin 0.3.4
+# Antigravity 0.3.5
 
-- Native `antigravity/*` runtime with current OpenClaw provider and session contracts.
-- Ordinary live AGY model refresh, availability and model-specific thinking controls.
-- Supported native effort overrides use invocation-level `--effort`; exact model and conversation identity remain enforced.
-- Improved session ownership, cancellation, completion delivery and sanitized error handling.
-- Removed the old generic CLI backend and static model catalog.
-- Dedicated AGY project/workspace setup, safe defaults and migration guidance in the [user guide](docs/USER-GUIDE.md).
+- Start or continue AGY text conversations in Control UI. Ordinary OpenClaw subagents can return files and continue in the same child session.
+- Check readiness with `openclaw antigravity doctor`. View quota with `openclaw antigravity usage` or send `/agyusage` in a private admin chat.
+- When upgrading from 0.3.4, check the [agent-specific runtime mapping](README.md#3-route-your-agent-to-agy). A visible model can still fail to start if the agent has no runtime selected.
 
-Build SDK: OpenClaw 2026.11.7. Live fresh, resume and reset observed on OpenClaw 2026.11.8 / AGY 1.5.17 on a configured native route. Compatibility declarations remain unchanged.
-
-Review the [upstream-service notice](NOTICE.md) and use only an authorized AGY account.
+Production checks covered Hydrogen Low and Medium at native effort on OpenClaw 2026.12.6 with AGY 1.5.30, including authenticated file downloads. The model list can briefly be empty. See the [user guide](docs/USER-GUIDE.md) for requirements and policy limits.

@@ -8,16 +8,16 @@ export const AGY_MINIMUM_SOURCE_TARGET = "1.1.28";
 const REQUIRED_FLAGS = ["--input-format", "--output-format", "--model", "--conversation", "--print-timeout"] as const;
 const STREAM_TRANSPORT_FLAGS = new Set(["--input-format", "--output-format"]);
 const PARSER_PROBE_ARGS: Readonly<Record<string, readonly string[]>> = Object.freeze({
-  "--model": ["--model", "antigravity-capability-probe", "--help"],
-  "--conversation": ["--conversation", "00000000-0000-0000-0000-000000000000", "--help"],
-  "--print-timeout": ["--print-timeout", "1s", "--help"],
-  "--sandbox": ["--sandbox", "--help"],
-  "--dangerously-skip-permissions": ["--dangerously-skip-permissions", "--help"],
-  "--project": ["--project", "antigravity-capability-probe", "--help"],
-  "--new-project": ["--new-project", "--help"],
-  "--add-dir": ["--add-dir", ".", "--help"],
-  "--agent": ["--agent", "antigravity-capability-probe", "--help"],
-  "--mode": ["--mode", "plan", "--help"],
+  "--model": ["--model", "antigravity-capability-probe"],
+  "--conversation": ["--conversation", "00000000-0000-0000-0000-000000000000"],
+  "--print-timeout": ["--print-timeout", "1s"],
+  "--sandbox": ["--sandbox"],
+  "--dangerously-skip-permissions": ["--dangerously-skip-permissions"],
+  "--project": ["--project", "antigravity-capability-probe"],
+  "--new-project": ["--new-project"],
+  "--add-dir": ["--add-dir", "."],
+  "--agent": ["--agent", "antigravity-capability-probe"],
+  "--mode": ["--mode", "plan"],
 });
 
 type ProbeResult = { exitCode: number; stdout: string; stderr: string };
@@ -40,7 +40,7 @@ export class AgyCapabilityError extends Error {
   }
 }
 
-function atLeast(left: readonly [number, number, number], right: readonly [number, number, number]): boolean {
+function atLeast(left: readonly number[], right: readonly [number, number, number]): boolean {
   for (let index = 0; index < 3; index++) {
     if (left[index]! > right[index]!) return true;
     if (left[index]! < right[index]!) return false;
@@ -118,6 +118,7 @@ export function inspectAgyHelp(help: string, requiredFlags: readonly string[] = 
 export async function preflightAgyCapabilities(params: {
   scope: InvocationScope;
   requiredFlags?: readonly string[];
+  requireExistingConversation?: boolean;
   execute?: AgyCapabilityProbeExecutor;
 }): Promise<AgyCapabilityPreflight> {
   const deadline = Math.min(params.scope.deadlineMonoMs, performance.now() + AGY_CAPABILITY_PREFLIGHT_TIMEOUT_MS);
@@ -142,21 +143,33 @@ export async function preflightAgyCapabilities(params: {
 
   try {
     const version = parseAgyVersion((await query(["--version"], "--version")).stdout);
+    const versionParts = version.split(".").map(Number);
+    // Older headless CLIs start a fresh conversation when --conversation is unknown.
+    if (params.requireExistingConversation && !atLeast(versionParts, [1, 5, 20])) {
+      throw new AgyCapabilityError("AGY 1.5.20 or newer is required to resume an existing conversation safely");
+    }
+    // Before 1.3.4, a missing --agent silently launched the default agent.
+    if (required.includes("--agent") && !atLeast(versionParts, [1, 3, 4])) {
+      throw new AgyCapabilityError("AGY 1.3.4 or newer is required to reject a missing named agent in headless mode");
+    }
     const help = (await query(["--help"], "--help")).stdout;
 
+    // A single closed-stdin --help parse tests the complete combination of hidden flags.
+    const hidden: string[] = [];
+    const labels: string[] = [];
     for (const flag of required.filter((value) => !STREAM_TRANSPORT_FLAGS.has(value))) {
       if (findHelpFlagIndex(help, flag) >= 0) continue;
       const probe = PARSER_PROBE_ARGS[flag];
       if (!probe) throw new AgyCapabilityError(`AGY required capability missing: ${flag}`);
-      await query(probe, `${flag} parser probe`);
+      hidden.push(...probe);
+      labels.push(flag);
     }
 
     if (!rootHelpProvesStreamTransport(help)) {
-      await query(
-        ["--input-format", "stream-json", "--output-format", "stream-json", "--help"],
-        "stream-json parser probe",
-      );
+      hidden.push("--input-format", "stream-json", "--output-format", "stream-json");
+      labels.push("stream-json");
     }
+    if (hidden.length) await query([...hidden, "--help"], `${labels.join(" ")} parser probe`);
     return Object.freeze({
       version,
       advertisedFlags: required,

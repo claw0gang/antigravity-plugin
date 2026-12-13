@@ -56,7 +56,7 @@ test("driver inspects built plugin with real ESM SDK resolution and records hone
   const report = JSON.parse(result.stdout);
   assert.equal(report.evidenceKind, "SDK import with simulated registration");
   assert.equal(report.runtimePackageVersion, "2026.9.4");
-  assert.equal(report.buildSdkVersion, "2026.11.7");
+  assert.equal(report.buildSdkVersion, "2026.12.2");
   assert.equal(report.requiredSdk[0].path, join(fixture.host, "entry.js"));
   assert.deepEqual(report.registrations, {
     providers: ["antigravity"], modelCatalogProviders: ["antigravity"],
@@ -79,7 +79,7 @@ test("same built artifact remains eligible across floor and newer stable runtime
   assert.equal(before.status, 0, before.stderr);
   const first = JSON.parse(before.stdout);
   assert.equal(first.runtimePackageVersion, "2026.9.2");
-  assert.equal(first.buildSdkVersion, "2026.11.7");
+  assert.equal(first.buildSdkVersion, "2026.12.2");
   assert.deepEqual(first.optionalHelpers, {
     definePluginEntry: "local-equivalent-fallback",
     "agentHarnessAttemptTerminal.normalize": "local-equivalent-fallback",

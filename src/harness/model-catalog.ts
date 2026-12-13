@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { isRecord } from "../record.js";
 import { runAgyRawProcess } from "../cli/agy-process.js";
 import { createInvocationScope, type InvocationScope } from "../cli/invocation-scope.js";
 import type { AgyEffortObservation } from "./model-capabilities.js";
@@ -33,21 +35,12 @@ export async function executeAgyModelListCommand(params: Parameters<AgyModelList
   });
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-  if (record(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`).join(",")}}`;
-  return JSON.stringify(value);
-}
-
 function validateRows(rows: unknown[]): AgyDiscoveredModel[] {
   if (rows.length > MAX_MODEL_LIST_ROWS) throw new AgyModelDiscoveryError(`AGY inventory exceeds ${MAX_MODEL_LIST_ROWS} rows`);
-  const byId = new Map<string, { model: AgyDiscoveredModel; identity: string }>();
+  const byId = new Map<string, Record<string, unknown>>();
+  const models: AgyDiscoveredModel[] = [];
   for (const row of rows) {
-    if (!record(row) || typeof row.id !== "string" || !row.id || /[\s\u0000-\u001f\u007f]/u.test(row.id)) {
+    if (!isRecord(row) || typeof row.id !== "string" || !row.id || /[\s\u0000-\u001f\u007f]/u.test(row.id)) {
       throw new AgyModelDiscoveryError("invalid agy model row");
     }
     const name = typeof row.name === "string" ? row.name : undefined;
@@ -60,22 +53,29 @@ function validateRows(rows: unknown[]): AgyDiscoveredModel[] {
       // Do not retain untrusted rows, account details or diagnostics in errors.
       throw new AgyModelDiscoveryError("invalid agy model row");
     }
-    const identity = canonical(row);
     const prior = byId.get(row.id);
-    if (prior && prior.identity !== identity) {
-      throw new AgyModelDiscoveryError("agy models returned conflicting duplicate IDs");
+    if (prior) {
+      if (!isDeepStrictEqual(prior, row)) {
+        throw new AgyModelDiscoveryError("agy models returned conflicting duplicate IDs");
+      }
+      continue;
     }
-    byId.set(row.id, { model: { id: row.id, name: displayName }, identity });
+    byId.set(row.id, row);
+    models.push({ id: row.id, name: displayName });
   }
-  return [...byId.values()].map(({ model }) => model);
+  return models;
 }
 
 function modelRows(parsed: unknown): unknown[] | undefined {
   if (Array.isArray(parsed)) return parsed;
-  if (!record(parsed)) return undefined;
+  if (!isRecord(parsed)) return undefined;
+  if ((parsed.status !== undefined && parsed.status !== "SUCCESS") ||
+      (parsed.num_turns !== undefined && parsed.num_turns !== 0)) {
+    throw new AgyModelDiscoveryError("AGY inventory command did not complete as a zero-turn read");
+  }
   if (Array.isArray(parsed.models)) return parsed.models;
   const command = parsed.command;
-  if (!record(command) || command.name !== "models" || !record(command.data)) return undefined;
+  if (!isRecord(command) || command.name !== "models" || !isRecord(command.data)) return undefined;
   return Array.isArray(command.data.models) ? command.data.models : undefined;
 }
 

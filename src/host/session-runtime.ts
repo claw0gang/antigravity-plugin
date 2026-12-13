@@ -38,7 +38,7 @@ const LEGACY_GENERATION_PREFIX = "antigravity:openclaw-legacy-session/v1:";
 
 /** Select once, before any host operation. Partial modern surfaces never retry through legacy APIs. */
 export function inspectSessionRuntime(runtime: OpenClawSessionRuntimeInput | undefined) {
-  const modern = MODERN.some((key) => runtime?.[key] !== undefined);
+  const modern = MODERN_REQUIRED.some((key) => runtime?.[key] !== undefined);
   const keys = modern ? MODERN_REQUIRED : LEGACY;
   return { kind: modern ? "awaited" as const : "legacy" as const,
     missing: keys.filter((key) => typeof runtime?.[key] !== "function") };

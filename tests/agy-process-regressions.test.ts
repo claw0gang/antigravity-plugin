@@ -327,7 +327,7 @@ test("explicit detached daemon escapes the owned group; observable survival is n
 
 test("unrecognized critical stderr prevents successful completion; ordinary debug diagnostics pass", async () => {
   const warning = await failure(runAgyStreamProcess({ command: process.execPath,
-    args: ["-e", write(lines(init, terminal)) + "process.stderr.write('WARNING: required native feature failed');"] }));
+    args: ["-e", write(lines(init, terminal)) + "process.stderr.write('WARNING: required native feature failed' + ' '.repeat(8192));"] }));
   assert.equal(warning.kind, "protocol"); assert.equal(warning.evidence.terminal.nativeStatus, "SUCCESS");
   assert.equal(warning.evidence.terminal.nativeCriticalWarning, true);
   const debug = await runAgyStreamProcess({ command: process.execPath,
@@ -352,6 +352,55 @@ test("stderr credentials split across chunks are redacted before callback retent
     args: ["-e", "process.stderr.write('split-');setTimeout(()=>process.stderr.write('credential\\n'),30);"],
     onStderr(chunk) { observed.push(chunk); } });
   assert.deepEqual(observed, ["[redacted]\n"]); assert.equal(result.stderr, "[redacted]\n");
+});
+
+test("multiline credentials never reach retained stderr or callbacks on success or failure", async () => {
+  for (const fail of [false, true]) {
+    const observed: string[] = [];
+    const script = "process.stderr.write('fixture-start\\n');" +
+      "setTimeout(()=>process.stderr.write('fixture-end\\n'),40);" +
+      "setTimeout(()=>process.stderr.write('public diagnostic\\n'),80);";
+    const options = { command: process.execPath, env: { FIXTURE_TOKEN: "fixture-start\nfixture-end" },
+      args: ["-e", script], onStderr: (line: string) => { observed.push(line); } };
+    const result = fail ? await failure(runAgyStreamProcess(options)) : await runAgyRawProcess(options);
+    assert.equal(result.stderr, "[redacted]\n[redacted]\npublic diagnostic\n");
+    assert.equal(observed.join(""), result.stderr);
+    assert.equal(result.evidence.termination.cleanupComplete, true);
+  }
+});
+
+test("multiline fragments stay private across oversized lines, tail eviction, CRLF and EOF", async () => {
+  const observed: string[] = [];
+  const result = await runAgyRawProcess({ command: process.execPath, env: { FIXTURE_PASSWORD: "X\r\n" + "Z".repeat(66000) + "\nQ!" },
+    args: ["-e", "process.stderr.write('normal\\n'.repeat(10000) + process.env.FIXTURE_PASSWORD)"],
+    onStderr: line => { observed.push(line); } });
+  for (const output of [result.stderr, observed.join("")]) {
+    assert.doesNotMatch(output, /X|ZZ|Q!/);
+    assert.match(output, /\[redacted\]\n\[oversized AGY diagnostic withheld\]\n\[redacted\]$/);
+  }
+  assert.ok(Buffer.byteLength(result.stderr) <= 65536);
+});
+
+test("a Bearer token after a line break is withheld even across diagnostic batches", async () => {
+  const observed: string[] = [];
+  const result = await runAgyRawProcess({ command: process.execPath,
+    args: ["-e", "process.stderr.write('Bearer \\n');" +
+      "setTimeout(()=>process.stderr.write('\\nsecret-value\\n' + 'x'.repeat(70000) + ' '),40);" +
+      "setTimeout(()=>process.stderr.write('Bearer\\nsecret-value'),80)"],
+    onStderr: line => { observed.push(line); } });
+  assert.doesNotMatch(result.stderr, /secret-value/);
+  assert.equal(observed.join(""), result.stderr);
+});
+
+test("oversized diagnostic lines cannot expose credential suffixes or hide following diagnostics", async () => {
+  const observed: string[] = [];
+  const result = await runAgyRawProcess({ command: process.execPath,
+    args: ["-e", "process.stderr.write('Bearer ' + 'private'.repeat(12000) + '\\nnext diagnostic')"],
+    onStderr(chunk) { observed.push(chunk); },
+  });
+  assert.equal(observed.join(""), result.stderr);
+  assert.doesNotMatch(result.stderr, /private/);
+  assert.match(result.stderr, /withheld\]\nnext diagnostic$/);
 });
 
 test("delivery queue saturation stops producer without dispatching later critical events", async () => {

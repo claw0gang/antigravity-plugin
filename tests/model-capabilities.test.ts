@@ -21,7 +21,7 @@ const liveModels = [
 
 test("native AGY models do not advertise host-adjustable reasoning controls", () => {
   for (const model of liveModels) {
-    assert.deepEqual(deriveAgyNativeModelCapabilities(model.id, liveModels), {
+    assert.deepEqual(deriveAgyNativeModelCapabilities(model), {
       adjustableReasoning: false,
       reasoning: false,
     });

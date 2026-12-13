@@ -4,6 +4,7 @@ import {
   type OpenClawTranscriptRuntime,
 } from "../host/transcript.js";
 import type { AgentHarnessAttemptParamsV2, AgentMessage } from "../host/types.js";
+import { assertFinalAuthority } from "./diagnostics.js";
 import type { AntigravityAttemptResult } from "./result.js";
 
 type AssistantMessage = Extract<AgentMessage, { role: "assistant" }>;
@@ -13,32 +14,6 @@ export type AntigravityTranscriptPersistence = Readonly<{
   idempotencyKey?: string;
   completedAssistant?: AssistantMessage;
 }>;
-
-function zeroUsage(): AssistantMessage["usage"] {
-  // This message is a transcript/display projection, not AGY billing evidence.
-  // OpenClaw's own external-CLI transcript bridge uses structural zero usage when
-  // native per-turn accounting is not safely attributable. attemptUsage remains
-  // independently unavailable and is never derived from this projection.
-  return {
-    input: 0,
-    output: 0,
-    cacheRead: 0,
-    cacheWrite: 0,
-    totalTokens: 0,
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-  };
-}
-
-function completedNativeText(result: AntigravityAttemptResult): string | undefined {
-  if (result.terminal.kind !== "ok" || result.antigravityOutcome.kind !== "completed") {
-    return undefined;
-  }
-  for (let index = result.assistantTexts.length - 1; index >= 0; index -= 1) {
-    const text = result.assistantTexts[index];
-    if (text?.trim()) return text;
-  }
-  return undefined;
-}
 
 function assistantVisibleText(message: AssistantMessage): string {
   return message.content
@@ -56,10 +31,9 @@ export async function persistAntigravityCompletedAssistant(params: {
   attempt: AgentHarnessAttemptParamsV2;
   result: AntigravityAttemptResult;
   runtime?: OpenClawTranscriptRuntime;
-  now?: () => number;
 }): Promise<AntigravityTranscriptPersistence> {
-  const text = completedNativeText(params.result);
-  if (!text) return { owned: false };
+  if (params.result.terminal.kind !== "ok" || params.result.antigravityOutcome.kind !== "completed" ||
+      !params.result.assistantTexts.some((text) => text.trim())) return { owned: false };
 
   const admission = params.attempt.userTurnTranscriptRecorder?.getAdmissionReceipt();
   if (!admission) {
@@ -68,21 +42,23 @@ export async function persistAntigravityCompletedAssistant(params: {
     return { owned: false };
   }
 
-  params.attempt.hostCapabilities.assertActive();
+  assertFinalAuthority(() => params.attempt.hostCapabilities.assertActive());
   const idempotencyKey = `antigravity-assistant:${params.attempt.runId}`;
-  const runtimeModel = params.result.runtimeModelSelection?.model ?? params.attempt.modelId;
-  const sourceMessage: AssistantMessage = {
-    role: "assistant",
-    content: [{ type: "text", text }],
-    api: params.attempt.model.api ?? "openai-responses",
-    provider: "antigravity",
-    model: runtimeModel,
-    usage: zeroUsage(),
-    stopReason: "stop",
-    timestamp: (params.now ?? Date.now)(),
-  };
+  const target = params.attempt.sessionTarget;
+  // The receipt names the physical transcript database. sessionTarget.storePath can
+  // name the logical session store, so never replace the receipt with that path.
+  if (admission.role !== "user" || !admission.entryId?.trim() || !admission.storePath?.trim() ||
+      admission.agentId !== (target?.agentId ?? params.attempt.agentId) ||
+      admission.sessionKey !== (target?.sessionKey ?? params.attempt.sessionKey) ||
+      admission.sessionId !== params.attempt.sessionId || admission.sessionId !== params.result.sessionIdUsed) {
+    throw new Error("ANTIGRAVITY assistant transcript admission does not match the settled session target");
+  }
+  const sourceMessage = params.result.currentAttemptCompletedAssistant;
+  if (!sourceMessage || sourceMessage.role !== "assistant") {
+    throw new Error("ANTIGRAVITY completed assistant message is missing from the settled attempt");
+  }
   const prepared = prepareOpenClawAssistantTranscriptMessage({
-    message: sourceMessage,
+    message: structuredClone(sourceMessage),
     agentId: admission.agentId,
     sessionKey: admission.sessionKey,
     ...(params.attempt.prepareAssistantTranscriptMessage
@@ -104,8 +80,8 @@ export async function persistAntigravityCompletedAssistant(params: {
   const message = { ...prepared, idempotencyKey } as AssistantMessage & { idempotencyKey: string };
   // Runtime loading and message preparation precede this final plugin check.
   // The strict SDK append independently owns the canonical commit boundary.
-  await params.result.antigravityDeliveryGuard?.();
-  params.attempt.hostCapabilities.assertActive();
+  await assertFinalAuthority(() => params.result.antigravityDeliveryGuard?.());
+  assertFinalAuthority(() => params.attempt.hostCapabilities.assertActive());
   const append = await runtime.appendAssistant({
     agentId: admission.agentId,
     sessionId: admission.sessionId,
@@ -113,10 +89,12 @@ export async function persistAntigravityCompletedAssistant(params: {
     storePath: admission.storePath,
     config: params.attempt.config,
     idempotencyLookup: "scan",
+    runId: params.attempt.runId,
+    preparation: { source: params.attempt.hostCapabilities.assertActive },
     message,
     // Bind this native answer to the exact admitted user turn rather than the
     // mutable transcript leaf. Session replacement is separately rejected by
-    // the strict public append operation.
+    // the strict identity-checked append.
     parentId: admission.entryId,
   });
   if (append.kind === "rejected") {

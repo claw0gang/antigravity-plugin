@@ -3,7 +3,7 @@ import type { OpenClawPluginApi } from "./types.js";
 
 export const OPENCLAW_SUPPORT_FLOOR = "2026.9.2";
 export const OPENCLAW_SUPPORT_RANGE = ">=2026.9.2";
-export const OPENCLAW_BUILD_SDK_VERSION = "2026.11.7";
+export const OPENCLAW_BUILD_SDK_VERSION = "2026.12.2";
 export const OPENCLAW_REQUIRED_SDK_SUBPATHS = Object.freeze([
   "openclaw/plugin-sdk/plugin-entry", "openclaw/plugin-sdk/agent-harness-runtime",
 ] as const);

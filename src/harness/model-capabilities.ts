@@ -1,3 +1,4 @@
+import { asRecord } from "../record.js";
 import type { AgentHarnessAttemptParamsV2 } from "../host/types.js";
 import type { AgyDiscoveredModel } from "./model-catalog.js";
 
@@ -47,29 +48,25 @@ export function isAgyEffort(value: unknown): value is AgyEffortBucket {
   return AGY_EFFORT_LEVELS.some(level => level === value);
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : undefined;
-}
-
 /** Only the native zero-turn slash-command envelope is capability evidence.
  * Do not trust human diagnostic text, guessed families, or an inference result. */
 function readOnlyReport(stdout: string, name: "effort" | "model") {
   let envelope: Record<string, unknown> | undefined;
-  try { envelope = record(JSON.parse(stdout)); } catch { /* reject below */ }
-  const command = record(envelope?.command);
-  const usage = record(envelope?.usage);
+  try { envelope = asRecord(JSON.parse(stdout)); } catch { /* reject below */ }
+  const command = asRecord(envelope?.command);
+  const data = asRecord(command?.data);
+  const usage = asRecord(envelope?.usage);
   if (envelope?.status !== "SUCCESS" || envelope.conversation_id !== "" ||
       envelope.num_turns !== 0 || usage?.total_tokens !== 0 ||
       ["input_tokens", "output_tokens", "thinking_tokens", "cache_read_tokens"].some(key => usage[key] !== undefined && usage[key] !== 0) ||
-      command?.name !== name || !record(command.data)) {
+      command?.name !== name || !data) {
     throw new AgyEffortError("unverified-report");
   }
-  return { data: record(command.data)!, response: envelope.response };
+  return { data, response: envelope.response };
 }
 
 function effortObservation(value: unknown): AgyEffortObservation | undefined {
-  const data = record(value);
+  const data = asRecord(value);
   if (data?.adjustable === false) return Object.freeze({ adjustable: false });
   if (data?.adjustable !== true || !isAgyEffort(data.current) ||
       !Array.isArray(data.available) || !data.available.every(isAgyEffort) ||
@@ -120,7 +117,7 @@ export function agyEffortMetadata(model: AgyDiscoveredModel): Record<string, unk
  * or configured effective levels are sent only after fresh native validation. */
 export function resolveAgyThinkingProfile(ctx: { provider: string; modelId: string; params?: Record<string, unknown> }) {
   if (ctx.provider !== "antigravity") return undefined;
-  const metadata = record(ctx.params?.antigravityEffort);
+  const metadata = asRecord(ctx.params?.antigravityEffort);
   const observation = metadata?.modelId === ctx.modelId ? effortObservation(metadata.observation) : undefined;
   return {
     levels: [{ id: "off" as const, label: "Native selection" },
@@ -129,11 +126,8 @@ export function resolveAgyThinkingProfile(ctx: { provider: string; modelId: stri
   };
 }
 
-export function deriveAgyNativeModelCapabilities(
-  modelId: string,
-  liveModels: readonly AgyDiscoveredModel[],
-): AgyNativeModelCapabilities {
-  const adjustable = liveModels.find(row => row.id === modelId)?.effort?.adjustable === true;
+export function deriveAgyNativeModelCapabilities(model: AgyDiscoveredModel | undefined): AgyNativeModelCapabilities {
+  const adjustable = model?.effort?.adjustable === true;
   return { adjustableReasoning: adjustable, reasoning: adjustable };
 }
 

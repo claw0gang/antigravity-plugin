@@ -80,16 +80,16 @@ test("preflight parser-probes known print-mode flags omitted from root help", as
     .join("\n");
   const scope = createInvocationScope({ command: process.execPath, cwd: process.cwd(), env: {}, timeoutMs: 1000 });
   const seen: string[][] = [];
-  const allowedProbes = [MODEL_PROBE, CONVERSATION_PROBE, TIMEOUT_PROBE].map((probe) => JSON.stringify(probe));
+  const combined = [...MODEL_PROBE.slice(0, -1), ...CONVERSATION_PROBE.slice(0, -1), ...TIMEOUT_PROBE];
   const result = await preflightAgyCapabilities({ scope, execute: async (params) => {
     seen.push([...params.args]);
     if (params.args[0] === "--version") return { exitCode: 0, stdout: version, stderr: "" };
     if (params.args.length === 1 && params.args[0] === "--help") return { exitCode: 0, stdout: help, stderr: "" };
-    assert.ok(allowedProbes.includes(JSON.stringify([...params.args])));
+    assert.deepEqual(params.args, combined);
     return { exitCode: 0, stdout: "", stderr: "" };
   }});
   assert.equal(result.version, "1.2.2");
-  assert.deepEqual(seen, [["--version"], ["--help"], MODEL_PROBE, CONVERSATION_PROBE, TIMEOUT_PROBE]);
+  assert.deepEqual(seen, [["--version"], ["--help"], combined]);
 });
 
 test("failed hidden model parser probe blocks admission and withholds diagnostics", async () => {
@@ -152,4 +152,51 @@ test("preflight shares pre-abort and retirement fence and suppresses untrusted d
     assert.doesNotMatch(error.message, /secret=|credentials=/);
     return true;
   });
+});
+
+test("named-agent policy requires the released missing-agent rejection", async () => {
+  const scope = createInvocationScope({ command: process.execPath, env: {} });
+  const help = await readFile(new URL("./fixtures/agy/1.2.2/help.txt", import.meta.url), "utf8");
+  for (const version of ["1.3.3", "1.3.4", "1.5.25"]) {
+    const calls: string[][] = [];
+    const check = preflightAgyCapabilities({
+      scope, requiredFlags: ["--agent"],
+      execute: async ({ args }) => {
+        calls.push([...args]);
+        return { exitCode: 0, stdout: args[0] === "--version" ? version : help, stderr: "" };
+      },
+    });
+    if (version === "1.3.3") {
+      await assert.rejects(check, /reject a missing named agent/u);
+      assert.deepEqual(calls, [["--version"]]);
+    } else {
+      assert.equal((await check).version, version);
+      assert.deepEqual(calls, [["--version"], ["--help"]]);
+    }
+  }
+});
+
+test("exact resume requires the headless unknown-conversation fix while fresh runs retain their floor", async () => {
+  const scope = createInvocationScope({ command: process.execPath, env: {} });
+  const help = await readFile(new URL("./fixtures/agy/1.2.2/help.txt", import.meta.url), "utf8");
+  for (const [version, resume, allowed] of [
+    ["1.1.28", false, true], ["1.5.19", false, true], ["1.5.19", true, false],
+    ["1.5.20", true, true], ["1.5.25", true, true], ["2.0.0", true, true],
+  ] as const) {
+    const calls: string[][] = [];
+    const check = preflightAgyCapabilities({
+      scope, requireExistingConversation: resume,
+      execute: async ({ args }) => {
+        calls.push([...args]);
+        return { exitCode: 0, stdout: args[0] === "--version" ? version : help, stderr: "" };
+      },
+    });
+    if (allowed) {
+      assert.equal((await check).version, version);
+      assert.deepEqual(calls, [["--version"], ["--help"]]);
+    } else {
+      await assert.rejects(check, /1\.5\.20 or newer is required to resume/u);
+      assert.deepEqual(calls, [["--version"]]);
+    }
+  }
 });

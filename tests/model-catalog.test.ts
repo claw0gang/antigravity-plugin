@@ -53,7 +53,14 @@ test("parses the native AGY command envelope and label field", () => {
 
 test("identical JSON duplicates collapse but conflicting names fail closed", () => {
   const row = { id: "gemini-3.8-flash-high", name: "Gemini 3.8 Flash (High)" };
-  assert.deepEqual(parseAgyModelsOutput(JSON.stringify([row, row])), [row]);
+  const metadata = { a: 1, b: 2 };
+  assert.deepEqual(parseAgyModelsOutput(JSON.stringify([
+    { ...row, metadata }, { metadata: { b: 2, a: 1 }, ...row },
+  ])), [row]);
+  for (const invalid of [{ status: "ERROR" }, { num_turns: 1 }]) {
+    const command = { name: "models", data: { models: [row] } };
+    assert.throws(() => parseAgyModelsOutput(JSON.stringify({ ...invalid, command })), /zero-turn/);
+  }
   assert.throws(() => parseAgyModelsOutput(JSON.stringify([row, { ...row, name: "Different Name" }])), /conflicting duplicate IDs/);
 });
 
@@ -126,7 +133,7 @@ process.stdin.setEncoding('utf8');
 process.stdin.on('data', chunk => { input += chunk; });
 process.stdin.on('end', () => {
   fs.appendFileSync(process.env.TEST_MARKER, JSON.stringify({args, cwd:process.cwd(), owner:process.env.TEST_OWNER, ambient:process.env.AGY_TEST_AMBIENT_ONLY, inputBytes:Buffer.byteLength(input), inputFrames:input ? input.split('\\n').length - 1 : 0, contentLength:input ? JSON.parse(input).message.content.length : 0, eof:true})+'\\n');
-  if(args[0] === '--version') process.stdout.write('Antigravity CLI version 1.2.2\\n');
+  if(args[0] === '--version') process.stdout.write('Antigravity CLI version 1.5.25\\n');
   else if(args[0] === '--help') process.stdout.write(${JSON.stringify(help)});
   else if(args.includes('models')) process.stdout.write(JSON.stringify({status:'SUCCESS',command:{name:'models',data:{models:[{id:'Vendor/Future:2026@preview',label:'Future Model'}]}}}));
   else process.stdout.write('stdin accepted');
@@ -138,7 +145,7 @@ process.stdin.on('end', () => {
     assert.deepEqual(await discoverAgyModels({ scope }), [{ id: "Vendor/Future:2026@preview", name: "Future Model" }]);
     const config = resolveAntigravityPluginConfig({ project: "scope-project", addDirs: [directory], agent: "fixture-agent" });
     const prompt = "🚀".repeat(150_000);
-    const args = buildAgyHarnessFreshArgs({ config, modelId: "Vendor/Future:2026@preview", prompt });
+    const args = buildAgyHarnessFreshArgs({ config, modelId: "Vendor/Future:2026@preview" });
     const input = encodeAgyPromptInput(prompt);
     await runAgyRawProcess({ scope, args, stdin: input, maxOutputBytes: 1024 });
     const rows = (await readFile(marker, "utf8")).trim().split("\n").map((line) => JSON.parse(line));

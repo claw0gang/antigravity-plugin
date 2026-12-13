@@ -1,38 +1,21 @@
-# Architecture
+# How the runtime works
 
-Antigravity Plugin exposes one OpenClaw provider and AgentHarnessV2 runtime, both named `antigravity`. It delegates native inference and tools to the installed Google Antigravity CLI (`agy`).
+OpenClaw admits requests, selects the agent runtime, owns the session transcript and delivers replies. The plugin registers the `antigravity` provider and harness. AGY owns authentication, project access, inference, conversations and native tools.
 
-## Runtime ownership
+## Selection and execution
 
-OpenClaw owns orchestration, session lifecycle, admission, transcripts and result delivery. AGY owns authentication, project access, native conversations, model execution and tool permissions. No replacement CLI, alternate provider, credential reader or separate session database is shipped.
+Model discovery reads AGY’s JSON inventory. Policy determines which models may be selected. The [agent mapping](../examples/openclaw.json5) determines which runtime handles a matching selection. Effort metadata comes from native probes. A selected model must match the native response.
 
-```text
-OpenClaw -> antigravity/* -> native harness -> agy
-         <- canonical result/transcript <- stream-json
-```
+The harness checks CLI capabilities, projects the admitted request and supported tool restrictions, and runs AGY in headless mode. A fresh turn supplies the configured project. If the requested restrictions cannot be enforced, the turn stops. The plugin does not supply a substitute model or a separate login service.
 
-The native runtime rejects unsupported host-owned requirements instead of silently changing routing, credentials, permissions or model identity.
+## Process and delivery boundaries
 
-## Model discovery and effort
+Each turn starts a separate CLI process with an explicit model, an argument array and no shell. The harness sends one user event on stdin and closes the stream. It checks stream events, native model acknowledgement and the terminal result before returning an answer. Progress previews are distinct from the final reply.
 
-Live model inventory is scoped to the invocation environment, AGY configuration and OpenClaw owner. Exact native IDs remain opaque. Equivalent concurrent acquisitions may share their bounded result; genuine owner/configuration changes, failures, withdrawals and expiry are not hidden. OpenClaw owns catalog publication and retirement.
-
-Supported host thinking controls use native read-only capability information. Native selection (`off`) retains the exact requested model. An effective override requires an unambiguous live variant and a verified matching model/effort invocation; unsupported or contradictory results fail closed.
-
-## Execution and safety
-
-The harness starts a bounded AGY process with a structured text stream and validates native terminal status, model and conversation identity. It preserves partial results and denial/error classification without converting incomplete work to success. Potentially started work is not replayed automatically.
-
-Native execution requires an exact AGY project whose resource root contains the OpenClaw attempt workspace. The default is sandbox enabled, permission bypass disabled and explicit `accept-edits` mode. Unsupported required OpenClaw restrictions reject execution before native admission. AGY controls its own tool permissions.
+The earlier of the host deadline and `printTimeout` limits the attempt. Cancellation stops further input and initiates cleanup of the owned process group and streams. This is a POSIX process boundary. It cannot guarantee control over independently detached descendants. A timeout or broken stream after launch does not prove that tools had no effects.
 
 ## Session continuity
 
-### Awaited public session integration
+The harness associates the OpenClaw session with the native conversation. A continuation passes the stored conversation ID and checks the returned identity. Changes in ownership, model, scope or tool policy can invalidate the binding. A reset must drain active work before clearing it. The plugin does not automatically replay a turn that may have run.
 
-<a id="54-awaited-public-session-integration"></a>
-
-Modern hosts supply awaited public session read/prepare methods and runtime-bound `withSessionEntriesAsync`. A partial modern capability set rejects registration. The older public adapter is selected before work, never after a failed or uncertain modern operation.
-
-Fresh sessions establish an exact native conversation/model binding. Resume validates the current OpenClaw session owner and generation and passes the exact stored conversation with `--conversation`. Model identity must remain compatible with the binding. A supported reset cancels and drains active work before clearing the binding. Revoked/stale attempts cannot publish an unauthorized final result or transcript; failed or ambiguous settlement is not silently retried.
-
-See the [user guide](USER-GUIDE.md) for configuration and operational behavior, and [build instructions](BUILD.md) for the source and packaging workflow.
+OpenClaw owns ordinary child creation, completion and delivery to the parent. The harness returns the result through OpenClaw’s normal delivery path. For supported file links the authenticated client retrieves the attachment through the Gateway. See the [user guide](USER-GUIDE.md) for restrictions.

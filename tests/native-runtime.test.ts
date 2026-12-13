@@ -39,7 +39,7 @@ if (behavior.status === "ERROR") {
     text_delta:"revoked fixture partial"}});
 }
 emit({event:"result",result:{conversation_id:id,status:behavior.status ?? "SUCCESS",
-  response:behavior.response ?? "Native fixture answer",error:behavior.error,
+  response:behavior.response ?? "Native fixture answer",error:behavior.error,finished_reason:behavior.finishedReason,
   duration_seconds:0.01,num_turns:1,usage:{input_tokens:4,output_tokens:3,
     thinking_tokens:0,cache_read_tokens:0,total_tokens:7}}});
 `, { mode: 0o700 });
@@ -62,10 +62,12 @@ emit({event:"result",result:{conversation_id:id,status:behavior.status ?? "SUCCE
     },
   };
   const services: Array<{ stop: () => unknown }> = [];
+  const warnings: string[] = [];
   function register(): AgentHarnessV2 {
     let harness: AgentHarnessV2 | undefined;
     const registrations: string[] = [];
     plugin.register({
+      logger: { warn(message: string) { warnings.push(message); } },
       pluginConfig: { command, project: "configured-native-project" },
       runtime: { version: "2026.11.7", agent: { session: sdkSession } },
       registerProvider() { registrations.push("provider"); },
@@ -91,7 +93,7 @@ emit({event:"result",result:{conversation_id:id,status:behavior.status ?? "SUCCE
     },
   } as unknown as AgentHarnessAttemptParamsV2;
   return {
-    register, attempt, rows, session,
+    register, attempt, rows, session, warnings,
     setBehavior: (behavior: Record<string, unknown>) => writeFile(behaviorPath, JSON.stringify(behavior)),
     async inputs(): Promise<Array<{ args: string[]; frame: { event: string; message: { content: string } }; marker: string }>> {
       return (await readFile(inputsPath, "utf8")).split("\n").filter(Boolean).map(line => JSON.parse(line));
@@ -234,10 +236,24 @@ test("structured native failure survives subsequent settlement and delivery refu
     assert.equal(diagnostic.cause, undefined);
     assert.doesNotMatch(`${diagnostic.message}\n${JSON.stringify(result)}`, /synthetic-secret|revoked fixture partial/u);
     assert.deepEqual([...diagnostic.message.matchAll(/stage=(\w+)/gu)].map(match => match[1]),
-      ["native_result", "settlement", "delivery"]);
+      ["native_result", "settlement", "final_authority"]);
     assert.match(diagnostic.message, /^AGY returned ERROR; native diagnostic withheld\./u);
     assert.match(diagnostic.message, /nativeStatus=ERROR/u);
   } finally { await f.cleanup(); }
+});
+
+test("registered logger preserves the classified native finish reason after profile cleanup", async () => {
+  const f = await fixture();
+  try {
+    await f.setBehavior({ status: "ERROR", finishedReason: "error", error: "5-hour usage limit reached",
+      response: "synthetic-secret-response" });
+    const result = await run(f.register(), f.attempt);
+    assert.equal(result.terminal.kind, "failed");
+    assert.equal(result.currentAttemptCompletedAssistant, undefined);
+  } finally { await f.cleanup(); }
+  assert.equal(f.warnings.length, 1);
+  assert.match(f.warnings[0]!, /finished_reason error.*usage limit.*stage=native_result/);
+  assert.doesNotMatch(f.warnings[0]!, /synthetic-secret|registered-session|native-registered-conversation/);
 });
 
 test("ordinary registration reports native failure after one process attempt without automatic replay", async () => {

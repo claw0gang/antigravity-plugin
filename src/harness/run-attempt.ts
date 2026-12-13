@@ -1,3 +1,5 @@
+import { asRecord } from "../record.js";
+import { nativeToolProgress } from "./tool-progress.js";
 import { guardSessionAuthority } from "../host/session-runtime.js";
 import { assertOpenClawAttemptCapabilities, prepareOpenClawEnvironment } from "../host/attempt.js";
 import { agentHarnessAttemptTerminal } from "../host/terminal.js";
@@ -31,7 +33,7 @@ import { AntigravitySessionBindings } from "./session-bindings.js";
 import { projectAntigravityHostContext } from "./context-projection.js";
 import { requireAntigravityHostContracts, type AntigravityHostContracts } from "./host-contracts.js";
 import { AntigravityPreview } from "./preview.js";
-import { appendDiagnostic, diagnosticError, terminalDiagnostic, type DiagnosticStage } from "./diagnostics.js";
+import { appendDiagnostic, diagnosticError, nativeResultDiagnostic, terminalDiagnostic, type DiagnosticStage } from "./diagnostics.js";
 
 function recordTrajectory(
   params: AgentHarnessAttemptParamsV2,
@@ -43,12 +45,6 @@ function recordTrajectory(
   } catch {
     // Trajectory is observational. Host authority and terminal result remain canonical.
   }
-}
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
 }
 
 function nativeToolErrorMessage(step: AgyStepUpdate): string | undefined {
@@ -155,9 +151,13 @@ export async function runAntigravityAttempt(params: {
   attempt: AgentHarnessAttemptParamsV2;
   pluginConfig: AntigravityPluginConfig;
   sessionBindings: AntigravitySessionBindings;
+  /** Required native grants, bound atomically to the exact AGY conversation. */
+  nativePolicy?: string;
   hostContracts?: AntigravityHostContracts;
   inventory?: AgyInventoryService;
   nativeEffortControls?: boolean;
+  preparedEnvironment?: NodeJS.ProcessEnv;
+  startedMonoMs?: number;
 }): Promise<AntigravityAttemptResult> {
   const { attempt, pluginConfig, sessionBindings } = params;
   const requestedModelId = attempt.modelId;
@@ -189,7 +189,7 @@ export async function runAntigravityAttempt(params: {
   let stage: DiagnosticStage = "session_prepare";
   let primaryDiagnostic: Error | undefined;
 
-  const startedMonoMs = performance.now();
+  const startedMonoMs = params.startedMonoMs ?? performance.now();
   let runDeadlineMonoMs = Infinity;
   // A pending read has no mutation authority. Bound its consumer and recheck
   // cancellation after settlement; never use a late read to launch native work.
@@ -222,7 +222,7 @@ export async function runAntigravityAttempt(params: {
     assertOpenClawAttemptCapabilities(attempt);
     attempt.hostCapabilities.assertActive();
     const host = requireAntigravityHostContracts(params.hostContracts);
-    const existingBinding = await readSession(() => sessionBindings.resolve(sessionIdentity));
+    const existingBinding = await readSession(() => sessionBindings.resolve(sessionIdentity, params.nativePolicy));
     attempt.hostCapabilities.assertActive();
     const projection = projectAntigravityHostContext(attempt, {
       ...(pluginConfig.agent ? { nativeAgentName: pluginConfig.agent } : {}),
@@ -245,11 +245,18 @@ export async function runAntigravityAttempt(params: {
         reason: "unqualified_mutation_fence",
       });
     }
+    // A full/selected owner read must not straddle this attempt's own init
+    // commit. Foreign writers still go through the ordinary conflict checks.
+    let sessionOperation = Promise.resolve();
+    const inSessionOrder = (work: () => Promise<void>): Promise<void> => {
+      sessionOperation = sessionOperation.then(work);
+      return sessionOperation;
+    };
     // The deadline includes preflight, discovery and image staging, not just inference.
     const scope = createInvocationScope({
       command: pluginConfig.command,
       cwd: attempt.cwd ?? attempt.workspaceDir,
-      env: prepareOpenClawEnvironment(attempt),
+      env: params.preparedEnvironment ?? prepareOpenClawEnvironment(attempt),
       ...(attempt.abortSignal ? { signal: attempt.abortSignal } : {}),
       timeoutMs: Math.min(attempt.timeoutMs ?? Infinity, parseAgyPrintTimeoutMs(pluginConfig.printTimeout)),
       deadlineMonoMs: runDeadlineMonoMs,
@@ -258,7 +265,7 @@ export async function runAntigravityAttempt(params: {
         projection.assertCurrent();
         lease?.assertActive();
       },
-      assertCurrent: async () => { if (lease) await readSession(() => lease!.assertCurrent()); },
+      assertCurrent: async () => { if (lease) await inSessionOrder(() => readSession(() => lease!.assertCurrent())); },
       purpose: "attempt",
       owner: { agentId: attempt.agentId, workspaceDir: attempt.workspaceDir, sessionId: attempt.sessionId },
       projectSelection: { ...(pluginConfig.project ? { project: pluginConfig.project } : {}), newProject: pluginConfig.newProject },
@@ -276,7 +283,7 @@ export async function runAntigravityAttempt(params: {
     }
     const preflight = async (withEffort: boolean) => {
       stage = "preflight";
-      return preflightAgyCapabilities({ scope, requiredFlags: [
+      return preflightAgyCapabilities({ scope, requireExistingConversation: existingBinding !== undefined, requiredFlags: [
         ...(pluginConfig.sandbox ? ["--sandbox"] : []),
         ...(pluginConfig.dangerouslySkipPermissions ? ["--dangerously-skip-permissions"] : []),
         ...(pluginConfig.project ? ["--project"] : []),
@@ -307,7 +314,7 @@ export async function runAntigravityAttempt(params: {
         thinkLevel: attempt.thinkLevel, liveModels,
         ...(existingBinding ? { boundModelId: existingBinding.modelId } : {}),
       });
-      if (!isDeepStrictEqual(existingBinding, await readSession(() => sessionBindings.resolve(sessionIdentity)))) {
+      if (!isDeepStrictEqual(existingBinding, await readSession(() => sessionBindings.resolve(sessionIdentity, params.nativePolicy)))) {
         throw new Error("ANTIGRAVITY canonical binding changed during preparation; restart from the current host session");
       }
       scope.assertActive();
@@ -327,7 +334,8 @@ export async function runAntigravityAttempt(params: {
     try {
       lease = await Promise.race([
         sessionBindings.beginAttempt({ ...sessionIdentity, modelId: resolvedModel?.modelId ?? requestedModelId,
-          scopeKey: bindingScopeKey, assertActive: assertClaimActive }),
+          scopeKey: bindingScopeKey, ...(params.nativePolicy ? { nativePolicy: params.nativePolicy } : {}),
+          assertActive: assertClaimActive }),
         new Promise<never>((_, reject) => { claimTimer = setTimeout(() => {
           claimAllowed = false;
           reject(new InvocationScopeError("timeout", "AGY session preparation exceeded its bounded allowance"));
@@ -376,7 +384,7 @@ export async function runAntigravityAttempt(params: {
       throw new Error("ANTIGRAVITY image request requires a qualified effective model");
     }
     scope.assertActive();
-    encodeAgyPromptInput(projection.prompt);
+    const input = encodeAgyPromptInput(projection.prompt);
     const materialized = await materializeAgyImages({
       prompt: projection.prompt,
       stagingRoot: attempt.workspaceDir,
@@ -390,21 +398,15 @@ export async function runAntigravityAttempt(params: {
     if (materialized.paths.length) cleanupImages = materialized.cleanup;
     await readSession(() => lease!.assertCurrent());
     scope.assertActive();
-    const stdin = encodeAgyPromptInput(materialized.prompt);
+    const stdin = materialized.paths.length ? encodeAgyPromptInput(materialized.prompt) : input;
+    const selection = {
+      config: pluginConfig,
+      modelId: resolvedModel.modelId,
+      ...(resolvedModel.selectedEffort === undefined ? {} : { effort: resolvedModel.selectedEffort }),
+    };
     const args = existingBinding
-      ? buildAgyHarnessResumeArgs({
-          config: pluginConfig,
-          modelId: resolvedModel.modelId,
-          ...(resolvedModel.selectedEffort === undefined ? {} : { effort: resolvedModel.selectedEffort }),
-          prompt: materialized.prompt,
-          conversationId: existingBinding.conversationId,
-        })
-      : buildAgyHarnessFreshArgs({
-          config: pluginConfig,
-          modelId: resolvedModel.modelId,
-          ...(resolvedModel.selectedEffort === undefined ? {} : { effort: resolvedModel.selectedEffort }),
-          prompt: materialized.prompt,
-        });
+      ? buildAgyHarnessResumeArgs({ ...selection, conversationId: existingBinding.conversationId })
+      : buildAgyHarnessFreshArgs(selection);
     attempt.onAttemptTimeoutArmed?.();
     recordTrajectory(attempt, "antigravity.attempt_started", {
       resumed: Boolean(existingBinding),
@@ -416,6 +418,7 @@ export async function runAntigravityAttempt(params: {
     });
     let conversationBound = false;
     const preview = new AntigravityPreview();
+    const activeTools = new Map<number, string>();
     nativeProcessEntered = true;
     stage = "active_stream";
     const result = await runAgyStreamProcess({
@@ -437,12 +440,15 @@ export async function runAntigravityAttempt(params: {
             );
           }
           if (!existingBinding) {
-            await sessionBindings.bindFresh({
-              ...sessionIdentity,
-              conversationId,
-              modelId: resolvedModel.modelId,
-              lease: lease!,
-              assertActive: () => context.signal.throwIfAborted(),
+            await inSessionOrder(async () => {
+              context.assertActive();
+              await sessionBindings.bindFresh({
+                ...sessionIdentity,
+                conversationId,
+                modelId: resolvedModel.modelId,
+                lease: lease!,
+                assertActive: () => context.signal.throwIfAborted(),
+              });
             });
             context.assertActive();
           }
@@ -479,12 +485,23 @@ export async function runAntigravityAttempt(params: {
           if (resolution !== undefined) {
             if (resolution.lastToolError !== undefined) lastToolError = resolution.lastToolError;
           }
+          if (attempt.onAgentEvent) {
+            context.assertActive();
+            lease!.assertActive();
+            const progress = nativeToolProgress(attempt.runId, event.step_update, activeTools);
+            // A display subscriber has no authority over the native tool or
+            // its terminal observation. Invoke in order, without waiting on UI.
+            try { void Promise.resolve(attempt.onAgentEvent(progress)).catch(() => {}); }
+            catch { /* A synchronous subscriber failure is observational too. */ }
+          }
         }
       },
     });
     evidence = result.evidence;
     partialSnapshot = result.snapshot;
+    stage = "final_authority";
     attempt.hostCapabilities.assertActive();
+    stage = "native_result";
     // Native result counters may be conversation aggregates. Reporting them as
     // a completed model call would double count on resume; C02 preserves them
     // with unknown scope until supported-version evidence qualifies accounting.
@@ -514,13 +531,17 @@ export async function runAntigravityAttempt(params: {
     if (nativeProcessEntered && error instanceof AgyProcessError) {
       evidence = error.evidence;
       partialSnapshot = error.partialSnapshot;
+      if (evidence.terminal.protocolComplete) stage = "native_result";
     }
     recordTrajectory(attempt, "antigravity.attempt_failed", {
       kind: error instanceof AgyProcessError ? error.kind : "runtime",
       nativeAssistantOutputObserved,
       nativeToolActivityObserved,
     });
-    primaryDiagnostic = diagnosticError(stage, error, evidence);
+    primaryDiagnostic = stage === "native_result" && error instanceof AgyProcessError &&
+      error.kind === "protocol" && partialSnapshot?.result?.finished_reason === "error"
+      ? nativeResultDiagnostic("error", evidence, partialSnapshot.result.error)
+      : diagnosticError(stage, error, evidence);
     completed = buildAntigravityFailureResult({
       evidence,
       ...(partialSnapshot ? { partialSnapshot } : {}),
@@ -589,15 +610,6 @@ export async function runAntigravityAttempt(params: {
       await readSession(() => sessionBindings.assertResultCurrent(lease!));
       attempt.hostCapabilities.assertActive();
     };
-    if (completed.terminal.kind === "ok") {
-      try { await assertDeliveryCurrent(); }
-      catch (error) {
-        completed = buildAntigravityFailureResult({ attempt, evidence, error: diagnosticError("delivery", error, evidence),
-          suppressNativeOutput: true,
-          ...(partialSnapshot ? { partialSnapshot } : {}),
-        });
-      }
-    }
     completed.antigravityDeliveryGuard = assertDeliveryCurrent;
   }
   try { await boundedCleanup(async () => { await attempt.hostCapabilities.trajectory?.flush(); }); } catch {
@@ -608,7 +620,7 @@ export async function runAntigravityAttempt(params: {
     try { await completed.antigravityDeliveryGuard(); }
     catch (error) {
       const guard = completed.antigravityDeliveryGuard;
-      completed = buildAntigravityFailureResult({ attempt, evidence, error: diagnosticError("delivery", error, evidence),
+      completed = buildAntigravityFailureResult({ attempt, evidence, error: diagnosticError("final_authority", error, evidence),
         suppressNativeOutput: true,
         ...(partialSnapshot ? { partialSnapshot } : {}),
       });

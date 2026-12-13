@@ -63,7 +63,8 @@ async function report(params: {
  * A failed optional read leaves inventory intact; an obsolete owner does not. */
 export async function observeAgyCatalogEffort(scope: InvocationScope,
   models: readonly AgyDiscoveredModel[], modelIds: readonly string[]): Promise<readonly AgyDiscoveredModel[]> {
-  const selected = [...new Set(modelIds)].filter(id => models.some(row => row.id === id));
+  const live = new Set(models.map(row => row.id));
+  const selected = [...new Set(modelIds)].filter(id => live.has(id));
   if (!selected.length) return models;
   const deadline = Math.min(scope.deadlineMonoMs - AGY_PROCESS_LIMITS.settlementMs - 250, performance.now() + 3_000);
   if (deadline <= performance.now()) return models;
