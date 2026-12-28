@@ -1,7 +1,8 @@
 {
   "id": "antigravity",
   "name": "Antigravity",
-  "description": "Run Google Antigravity CLI through OpenClaw.",
+  "version": "0.3.6",
+  "description": "Use the local Google Antigravity CLI for OpenClaw chats and child agents. Resume conversations, return files and check quota.",
   "providers": [
     "antigravity"
   ],
@@ -23,7 +24,7 @@
       "command": {
         "type": "string",
         "minLength": 1,
-        "description": "AGY executable name or path. Defaults to agy on PATH."
+        "description": "Trusted AGY executable. Runs with the Gateway account and environment. Defaults to agy on PATH."
       },
       "printTimeout": {
         "type": "string",
@@ -32,11 +33,11 @@
       },
       "sandbox": {
         "type": "boolean",
-        "description": "Pass --sandbox to AGY. Enabled by default."
+        "description": "Request the native AGY sandbox. Enabled by default. This cannot enforce OpenClaw workspace-only access."
       },
       "dangerouslySkipPermissions": {
         "type": "boolean",
-        "description": "Pass --dangerously-skip-permissions to the native harness, requesting AGY always-proceed permission mode. Disabled by default; use only for intentionally unrestricted execution."
+        "description": "Pass --dangerously-skip-permissions to the native harness, requesting AGY always-proceed permission mode. Disabled by default. Keep off for normal use."
       },
       "mode": {
         "type": "string",
@@ -44,17 +45,17 @@
           "accept-edits",
           "plan"
         ],
-        "description": "AGY execution mode: accept-edits for normal file-editing work or plan for planning-only work. Defaults to accept-edits; the plugin never selects AGY auto or orchestrator mode implicitly."
+        "description": "Use accept-edits (default) for workspace edits or plan for planning. Neither enforces read-only access."
       },
       "agent": {
         "type": "string",
         "minLength": 1,
-        "description": "Optional AGY native agent name passed with --agent. Native antigravity/* requires a current exact qualified native-agent definition carrier and rejects the setting when that carrier is unavailable."
+        "description": "Leave unset. The packaged runtime rejects operator-selected AGY agent names. OpenClaw child sessions do not require this setting."
       },
       "project": {
         "type": "string",
         "minLength": 1,
-        "description": "Exact AGY project ID. Required by native antigravity/*; a project resource root must contain the OpenClaw workspace/cwd."
+        "description": "Exact AGY project ID. Required for native antigravity/* models. A project folder must contain the OpenClaw workspace/cwd."
       },
       "newProject": {
         "type": "boolean",
@@ -72,7 +73,7 @@
       "logFile": {
         "type": "string",
         "minLength": 1,
-        "description": "Optional path passed to AGY --log-file; the Gateway must be able to write it."
+        "description": "Optional native AGY log file. Restrict access to sensitive task data."
       }
     }
   },

@@ -231,7 +231,8 @@ export class AntigravitySessionBindings {
         return update(entry);
       },
     });
-    assertActive();
+    // The host checked authority at commit. Return the receipt even if the
+    // caller was canceled in transit, so it can retire exactly what committed.
     if (!persisted) throw new Error(`failed to persist ANTIGRAVITY canonical session ${identity.openclawSessionId}; do not retry native inference`);
     return persisted;
   }
@@ -244,6 +245,8 @@ export class AntigravitySessionBindings {
       return envelope?.binding;
     });
   }
+  /** Return cleanup ownership first. The runner must await assertCurrent()
+   * before native work, even if the claim was acknowledged after cancellation. */
   async beginAttempt(params: BeginAntigravitySessionAttempt): Promise<AntigravitySessionLease> {
     this.#assertAtomic();
     const identity = canonicalIdentity(params);
@@ -268,13 +271,13 @@ export class AntigravitySessionBindings {
     });
     const envelope = parseEnvelope(persisted, identity)!;
     if (envelope.activeAttempt?.token !== token) throw new Error("ANTIGRAVITY canonical attempt claim was not persisted");
-    let ended = false;
+    const state = { ended: false, conversationId: envelope.binding?.conversationId };
     const lease: AntigravitySessionLease = Object.freeze({ ...identity, token, epoch: envelope.epoch,
       lifecycleRevision: envelope.lifecycleRevision, modelId, scopeKey,
       ...(envelope.activeAttempt.nativePolicy !== undefined ? { nativePolicy: envelope.activeAttempt.nativePolicy } : {}),
       ...(envelope.binding ? { binding: Object.freeze(envelope.binding) } : {}),
       assertActive: guardSessionAuthority(params.assertActive, () => {
-        if (ended) throw new Error("ANTIGRAVITY session attempt is retired");
+        if (state.ended) throw new Error("ANTIGRAVITY session attempt is retired");
       }),
       assertCurrent: async () => {
         lease.assertActive();
@@ -285,17 +288,24 @@ export class AntigravitySessionBindings {
         lease.assertActive();
       },
     });
-    this.#retire.set(lease, () => { ended = true; });
-    await lease.assertCurrent(); // Keep persisted claim when ownership is lost.
+    this.#leases.set(lease, state);
     return lease;
   }
-  readonly #retire = new WeakMap<AntigravitySessionLease, () => void>();
+  // A fresh claim starts unbound. Only this lease's acknowledged init may
+  // supply the ID. Never learn it from a later read or a settlement patch.
+  readonly #leases = new WeakMap<AntigravitySessionLease, { ended: boolean; conversationId: string | undefined }>();
+  #matchesAttempt(lease: AntigravitySessionLease, envelope: Envelope | undefined,
+    phase: "activeAttempt" | "lastSettledAttempt"): envelope is Envelope {
+    const state = this.#leases.get(lease);
+    const attempt = envelope?.[phase];
+    return !!state && !!envelope && !envelope.resetPending && envelope.epoch === lease.epoch
+      && envelope.lifecycleRevision === lease.lifecycleRevision && attempt?.token === lease.token
+      && attempt.modelId === lease.modelId && attempt.scopeKey === lease.scopeKey
+      && attempt.nativePolicy === lease.nativePolicy && envelope.binding?.conversationId === state.conversationId;
+  }
   #assertLease(lease: AntigravitySessionLease, entry: RuntimeSessionEntry): Envelope {
     const envelope = parseEnvelope(entry, lease);
-    if (!envelope || envelope.resetPending || envelope.epoch !== lease.epoch
-      || envelope.lifecycleRevision !== lease.lifecycleRevision || envelope.activeAttempt?.token !== lease.token
-      || envelope.activeAttempt.modelId !== lease.modelId || envelope.activeAttempt.scopeKey !== lease.scopeKey
-      || envelope.activeAttempt.nativePolicy !== lease.nativePolicy) {
+    if (!this.#matchesAttempt(lease, envelope, "activeAttempt")) {
       throw new Error("ANTIGRAVITY session attempt generation is stale; callback and persistence revoked");
     }
     return envelope;
@@ -320,10 +330,11 @@ export class AntigravitySessionBindings {
         ...(lease.nativePolicy !== undefined ? { nativePolicy: lease.nativePolicy } : {}) };
       return patchEnvelope(entry, { ...envelope, binding });
     });
-    assertActive();
-    await lease.assertCurrent();
     const binding = parseEnvelope(persisted, identity)?.binding;
     if (!binding || binding.conversationId !== conversationId) throw new Error("AGY binding persistence was not confirmed; do not retry native inference");
+    this.#leases.get(lease)!.conversationId = conversationId;
+    assertActive();
+    await lease.assertCurrent();
     return binding;
   }
   /** Call only after all native readers/processes and callbacks are drained.
@@ -334,17 +345,19 @@ export class AntigravitySessionBindings {
     /** Revocable cleanup ownership/deadline guard, checked at the host commit edge. */
     assertCommitAllowed?: () => void;
   }): Promise<void> {
-    this.#retire.get(lease)?.();
+    const state = this.#leases.get(lease);
+    if (!state) throw new Error("ANTIGRAVITY cannot settle an unknown session attempt");
+    state.ended = true;
     if (!options.terminationConfirmed) return;
     await this.#patch(lease, options.assertCommitAllowed ?? (() => {}), (entry) => {
       const envelope = parseEnvelope(entry, lease);
-      if (!envelope || envelope.epoch !== lease.epoch || envelope.activeAttempt?.token !== lease.token
-        || envelope.activeAttempt.nativePolicy !== lease.nativePolicy) return null;
+      if (!this.#matchesAttempt(lease, envelope, "activeAttempt")) return null;
       const { activeAttempt: _retired, ...rest } = envelope;
       return patchEnvelope(entry, { ...rest, lastSettledAttempt: { token: lease.token, modelId: lease.modelId, scopeKey: lease.scopeKey,
         ...(envelope.binding ? { conversationId: envelope.binding.conversationId } : {}),
         ...(lease.nativePolicy !== undefined ? { nativePolicy: lease.nativePolicy } : {}) } });
     });
+    options.assertCommitAllowed?.();
   }
   /** Retired native callbacks cannot act, but this separate generation fence
    * remains usable by t004's final-result sink. The actual host commit must
@@ -353,10 +366,7 @@ export class AntigravitySessionBindings {
   async assertResultCurrent(lease: AntigravitySessionLease): Promise<void> {
     await this.#withCurrentEntry(lease, (entry) => {
       const envelope = parseEnvelope(entry, lease);
-      if (!envelope || envelope.resetPending || envelope.activeAttempt || envelope.epoch !== lease.epoch
-        || envelope.lifecycleRevision !== lease.lifecycleRevision || envelope.lastSettledAttempt?.token !== lease.token
-        || envelope.lastSettledAttempt.modelId !== lease.modelId || envelope.lastSettledAttempt.scopeKey !== lease.scopeKey
-        || envelope.lastSettledAttempt.nativePolicy !== lease.nativePolicy) {
+      if (!this.#matchesAttempt(lease, envelope, "lastSettledAttempt")) {
         throw new Error("ANTIGRAVITY final result generation is stale or not settled; delivery revoked");
       }
     });

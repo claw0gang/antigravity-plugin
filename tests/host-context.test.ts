@@ -490,6 +490,9 @@ test("ordinary hidden-child relay resumes under the same bound policy (simulated
     const before = await f.calls();
     const changed = await invoke(continuation, "SIMULATED:changed-policy");
     assert.equal(changed.antigravityOutcome.kind, "blocked");
+    assert.equal(changed.terminal.kind, "failed");
+    assert.match(String(changed.terminal.error), /native tool policy changed or is unproven/);
+    assert.doesNotMatch(String(changed.terminal.error), /SIMULATED|changed-policy/);
     assert.deepEqual(await f.calls(), before);
     const wrongTarget = await invoke({ ...continuation, sessionTarget: {
       ...f.attempt.sessionTarget, sessionKey: "agent:main:subagent:foreign",

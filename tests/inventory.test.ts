@@ -42,6 +42,17 @@ test("authoritative additions, withdrawals and successful empty replace cache; a
   inventory.stop();
 });
 
+test("a warm inventory no longer consults the completed caller's scope", async () => {
+  let calls = 0;
+  const inventory = new AgyInventoryService({ discoverModels: async () => { calls++; return [model("exact")]; } });
+  const caller = Proxy.revocable(scope(), {});
+  const models = await inventory.get({ scope: caller.proxy });
+  caller.revoke();
+  assert.deepEqual(await inventory.get({ scope: scope() }), models);
+  assert.equal(calls, 1);
+  inventory.stop();
+});
+
 test("authentication, malformed, conflicting and cap errors never become empty or renewed readiness", async () => {
   for (const failure of [
     { exitCode: 1, stdout: "", stderr: "secret authentication details" },

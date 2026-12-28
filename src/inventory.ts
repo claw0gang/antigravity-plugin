@@ -14,7 +14,18 @@ type Acquisition = { controller: AbortController; waiters: Set<Waiter>; deadline
   retired: boolean; timer?: ReturnType<typeof setTimeout> };
 type Snapshot = { ownerGeneration: number; acquiredAtMono: number;
   models: readonly AgyDiscoveredModel[] };
-type Entry = { authority: InvocationScope; snapshot?: Snapshot; inflight?: Acquisition };
+type InventoryAuthority = Pick<InvocationScope,
+  "command" | "cwd" | "env" | "owner" | "addDirs" | "projectSelection" | "nativeAgentSelection">;
+type Entry = { authority: InventoryAuthority; snapshot?: Snapshot; inflight?: Acquisition };
+
+// Scope guards close over the entire attempt. Cache only the immutable
+// discovery inputs, never the caller's callbacks, deadline or abort signal.
+export function inventoryAuthority(scope: InvocationScope): InventoryAuthority {
+  const { command, cwd, env, owner, addDirs, projectSelection, nativeAgentSelection } = scope;
+  return { command, cwd, env, owner, addDirs,
+    ...(projectSelection ? { projectSelection } : {}),
+    ...(nativeAgentSelection !== undefined ? { nativeAgentSelection } : {}) };
+}
 
 /** No native diagnostics, environment values or authority fingerprints leave this service. */
 export class AgyInventoryError extends Error {
@@ -46,7 +57,7 @@ function sameRecord(left: Readonly<Record<string, string | undefined>>, right: R
 }
 
 /** Compare private effective values directly. Never serialize or hash prepared credentials into a cache key. */
-export function sameInventoryCoordinate(left: InvocationScope, right: InvocationScope): boolean {
+export function sameInventoryCoordinate(left: InventoryAuthority, right: InventoryAuthority): boolean {
   return left.command === right.command && left.cwd === right.cwd
     && left.nativeAgentSelection === right.nativeAgentSelection
     && left.projectSelection?.project === right.projectSelection?.project
@@ -55,7 +66,7 @@ export function sameInventoryCoordinate(left: InvocationScope, right: Invocation
     && sameRecord(left.owner, right.owner);
 }
 
-function sameAuthority(left: InvocationScope, right: InvocationScope): boolean {
+function sameAuthority(left: InventoryAuthority, right: InventoryAuthority): boolean {
   return sameInventoryCoordinate(left, right) && sameRecord(left.env, right.env);
 }
 
@@ -101,7 +112,7 @@ export class AgyInventoryService {
         if (!evictable) throw this.#error("capacity", "AGY inventory scope capacity is occupied by acquisitions");
         this.#entries.delete(evictable);
       }
-      entry = { authority: scope };
+      entry = { authority: inventoryAuthority(scope) };
       this.#entries.add(entry);
     } else {
       this.#entries.delete(entry);
@@ -141,7 +152,7 @@ export class AgyInventoryService {
    * retain the last still-fresh observation during an equivalent pending read.
    * This never renews it or admits execution; a failure/retirement clears it.
    * Strict callers (including asynchronous enrichment fences) remain strict. */
-  peek(scope: InvocationScope, published = false): readonly AgyDiscoveredModel[] | undefined {
+  peek(scope: InventoryAuthority, published = false): readonly AgyDiscoveredModel[] | undefined {
     if (this.#stopped) return undefined;
     const entry = [...this.#entries].find((candidate) => sameAuthority(candidate.authority, scope));
     const snapshot = entry?.snapshot;
@@ -152,7 +163,7 @@ export class AgyInventoryService {
   }
 
   /** Retire applicable acquisitions immediately. Late completion cannot renew any snapshot. */
-  invalidate(scope?: InvocationScope): void {
+  invalidate(scope?: InventoryAuthority): void {
     if (!scope) this.#ownerGeneration++;
     for (const entry of this.#entries) {
       if (scope && !sameAuthority(entry.authority, scope)) continue;
@@ -247,9 +258,8 @@ export class AgyInventoryService {
       delete entry.snapshot;
       if (entry.inflight === operation) {
         delete entry.inflight;
-        // Remove a retired entry atomically with releasing its acquisition.
-        // A later finally must never evict a replacement acquisition.
-        if (operation.retired || this.#stopped) this.#entries.delete(entry);
+        // A failed lookup has no snapshot or current waiters to reuse.
+        this.#entries.delete(entry);
       }
       for (const waiter of operation.waiters) {
         waiter.cleanup();

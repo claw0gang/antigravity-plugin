@@ -1,11 +1,12 @@
 {
   "name": "@claw0gang/antigravity",
-  "version": "0.3.5",
-  "description": "Run Google Antigravity CLI in OpenClaw chats and subagents. Continue conversations, return files and check AGY quota.",
+  "version": "0.3.6",
+  "description": "Use the local Google Antigravity CLI for OpenClaw chats and child agents. Resume conversations, return files and check quota.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
+    "assets/icon.png",
     "dist",
     "skills",
     "openclaw.plugin.json",

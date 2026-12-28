@@ -124,6 +124,81 @@ async function observe(options) {
   report.checks.push({ name: "awaited seed and full-entry/metadata distinction", status: "passed",
     seedPreparations, fullSnapshotPresent: true, listedSnapshotOmitted: true, detachedRead: true });
 
+  if (candidateBindings) {
+    process.send?.({ kind: "stage", stage: "abort after confirmed session writes", observed: report });
+    for (const phase of ["claim", "init"]) {
+      const sessionKey = `agent:main:subagent:abort-${phase}`;
+      const row = { ...target, sessionKey };
+      const seed = { ...initial, sessionId: `abort-${phase}` };
+      await sdk.prepareSessionEntryPatch({ ...row, fallbackEntry: seed, replaceEntry: true,
+        skipMaintenance: true, requireWriteSuccess: true, prepare: () => seed });
+      const controller = new AbortController();
+      const claim = { agentId: row.agentId, storePath, openclawSessionKey: sessionKey,
+        openclawSessionId: seed.sessionId, modelId: "original-model", scopeKey: "original-scope",
+        assertActive: () => controller.signal.throwIfAborted() };
+      // Interrupt only after the actual SDK has acknowledged the selected write.
+      const patch = api.prepareSessionEntryPatch;
+      let lease;
+      try {
+        let writes = 0;
+        api.prepareSessionEntryPatch = async (input) => {
+          const result = await patch(input);
+          if (++writes === (phase === "claim" ? 1 : 2)) controller.abort();
+          return result;
+        };
+        await assert.rejects(async () => {
+          lease = await candidateBindings.beginAttempt(claim);
+          await lease.assertCurrent();
+          await candidateBindings.bindFresh({ ...claim, lease, conversationId: "exact-conversation" });
+        }, { name: "AbortError" });
+      } finally {
+        api.prepareSessionEntryPatch = patch;
+      }
+      assert.ok(lease, "An acknowledged claim must be available for cleanup");
+      await candidateBindings.endAttempt(lease, { terminationConfirmed: true });
+      const next = await candidateBindings.beginAttempt({ ...claim, assertActive() {} });
+      assert.equal(next.binding?.conversationId, phase === "init" ? "exact-conversation" : undefined);
+      await candidateBindings.endAttempt(next, { terminationConfirmed: true });
+    }
+    report.checks.push({ name: "post-commit cancellation retires acknowledged claims and preserves exact init", status: "passed" });
+
+    process.send?.({ kind: "stage", stage: "same-token native conversation replacement", observed: report });
+    // Keep the host identity, lifecycle, epoch and token intact. Even a coherent
+    // replacement in the same process must not inherit the original attempt.
+    for (const phase of ["fresh", "resume", "settled", "model"]) {
+      const sessionKey = `agent:main:subagent:sdk-${phase}`;
+      const row = { ...target, sessionKey };
+      const seed = { ...initial, sessionId: `sdk-${phase}` };
+      await sdk.prepareSessionEntryPatch({ ...row, fallbackEntry: seed, replaceEntry: true,
+        skipMaintenance: true, requireWriteSuccess: true, prepare: () => seed });
+      const claim = { agentId: row.agentId, storePath, openclawSessionKey: sessionKey,
+        openclawSessionId: seed.sessionId, modelId: "original-model", scopeKey: "original-scope", assertActive() {} };
+      let lease = await candidateBindings.beginAttempt(claim);
+      await candidateBindings.bindFresh({ ...claim, lease, conversationId: "original-conversation" });
+      if (phase === "resume" || phase === "settled") {
+        await candidateBindings.endAttempt(lease, { terminationConfirmed: true });
+        await candidateBindings.assertResultCurrent(lease);
+        if (phase === "resume") lease = await candidateBindings.beginAttempt(claim);
+      }
+      if (phase !== "settled") await lease.assertCurrent();
+      const changed = await sdk.prepareSessionEntryPatch({ ...row, skipMaintenance: true, prepare(entry) {
+        const extensions = structuredClone(entry.pluginExtensions);
+        const { binding, activeAttempt, lastSettledAttempt } = extensions.antigravity;
+        if (phase === "model") activeAttempt.modelId = binding.modelId = "replacement-model";
+        else binding.conversationId = "replacement-conversation";
+        if (lastSettledAttempt) lastSettledAttempt.conversationId = binding.conversationId;
+        return { pluginExtensions: extensions };
+      } });
+      if (phase !== "settled") {
+        await assert.rejects(lease.assertCurrent, /stale/);
+        await candidateBindings.endAttempt(lease, { terminationConfirmed: true });
+        assert.deepEqual((await sdk.getSessionEntryAsync(row)).pluginExtensions, changed.pluginExtensions);
+      }
+      await assert.rejects(candidateBindings.assertResultCurrent(lease), /delivery revoked/);
+    }
+    report.checks.push({ name: "same-token conversation and model replacements block callbacks, settlement and delivery", status: "passed" });
+  }
+
   let resume, entered;
   const released = new Promise((resolve) => { resume = resolve; });
   const preparationEntered = new Promise((resolve) => { entered = resolve; });

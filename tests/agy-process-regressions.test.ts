@@ -44,6 +44,31 @@ test("pre-abort and elapsed deadline produce no process marker and positive no-s
   });
 });
 
+test("abort and the shorter process deadline interrupt a pending pre-spawn authority check", async () => {
+  for (const kind of ["aborted", "timeout"] as const) {
+    const controller = new AbortController();
+    let entered = false;
+    const pending = Promise.withResolvers<void>();
+    const scope = createInvocationScope({
+      command: process.execPath, signal: controller.signal,
+      assertCurrent() {
+        entered = true;
+        if (kind === "aborted") queueMicrotask(() => controller.abort());
+        return pending.promise;
+      },
+    });
+    const error = await failure(runAgyRawProcess({
+      scope, args: ["--version"], timeoutMs: kind === "timeout" ? 50 : 5_000,
+    }));
+    pending.resolve();
+    assert.ok(entered);
+    assert.equal(error.kind, kind);
+    assert.equal(error.evidence.invocation, "not_started");
+    assert.equal(error.evidence.termination.hostReason, kind);
+    assert.equal(isReplaySafe(error.evidence), true);
+  }
+});
+
 test("expired local deadline after argument setup cannot launch within a live broader scope", async (t) => {
   await fixture(async (dir) => {
     // A real child first proves this executable and directory can create a marker.

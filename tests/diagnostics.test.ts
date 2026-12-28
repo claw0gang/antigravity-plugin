@@ -42,9 +42,20 @@ test("an actual residual-policy rejection reaches the terminal warning", () => {
     reportTerminalFailure({ kind: "failed", source: "prompt", error: failure }, evidence, message => warnings.push(message));
     assert.equal(warnings.length, 1);
     assert.match(warnings[0]!, /rejected=pluginHarnessToolPolicyRestricted:tool_policy\)/);
+    assert.match(warnings[0]!, /AGY inference did not start for this attempt/);
+    assert.doesNotMatch(warnings[0]!, /provider dispatch and outcome/);
     assert.doesNotMatch(warnings[0]!, /private child task/);
     return true;
   });
+});
+
+test("uncertain or started invocations never claim a pre-launch refusal", () => {
+  for (const invocation of ["possible", "started"] as const) {
+    const evidence = { ...createAttemptEvidence(), invocation };
+    const error = diagnosticError("session_prepare", new Error("private"), evidence);
+    assert.match(error.message, /provider dispatch and outcome are not established/);
+    assert.doesNotMatch(error.message, /did not start|private/);
+  }
 });
 
 test("only original sanitized text survives successive diagnostic composition", () => {

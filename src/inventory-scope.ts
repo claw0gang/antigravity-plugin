@@ -6,7 +6,7 @@ import { asRecord } from "./record.js";
 
 import { createInvocationScope, type InvocationScope } from "./cli/invocation-scope.js";
 import { resolveAntigravityPluginConfig, type AntigravityPluginConfig } from "./config.js";
-import { AgyInventoryError, AgyInventoryService, MAX_INVENTORY_SCOPES, sameInventoryCoordinate } from "./inventory.js";
+import { AgyInventoryError, AgyInventoryService, inventoryAuthority, MAX_INVENTORY_SCOPES, sameInventoryCoordinate } from "./inventory.js";
 import { MAX_MODEL_LIST_TIMEOUT_MS, type discoverAgyModels } from "./harness/model-catalog.js";
 import { observeAgyCatalogEffort } from "./harness/effort-probe.js";
 
@@ -76,7 +76,7 @@ export class AgyHostInventoryOwner {
   private configSnapshot: AntigravityPluginConfig | undefined;
   private generation = 0;
   private stopped = false;
-  private readonly observedScopes: InvocationScope[] = [];
+  private readonly observedScopes: ReturnType<typeof inventoryAuthority>[] = [];
 
   constructor(private readonly options: Omit<AgyHostInventoryOptions, "inventoryOwner">) {
     this.inventory = options.inventory ?? new AgyInventoryService({
@@ -95,9 +95,8 @@ export class AgyHostInventoryOwner {
     // Host publication/route authority remains in OpenClaw's generation.
     const config = configuredPlugin(ctx.config, this.options.pluginConfig);
     if (!isDeepStrictEqual(this.configSnapshot, config)) {
-      if (this.configSnapshot) this.inventory.invalidate();
+      if (this.configSnapshot) this.invalidate();
       this.configSnapshot = structuredClone(config);
-      this.generation += 1;
     }
     const generation = this.generation;
     const observedConfig = this.configSnapshot;
@@ -133,7 +132,7 @@ export class AgyHostInventoryOwner {
         this.observedScopes.splice(i, 1);
       }
     }
-    this.observedScopes.push(scope);
+    this.observedScopes.push(inventoryAuthority(scope));
     if (this.observedScopes.length > MAX_INVENTORY_SCOPES) this.observedScopes.shift();
     return scope;
   }

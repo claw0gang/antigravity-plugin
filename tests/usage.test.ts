@@ -175,4 +175,5 @@ test("doctor distinguishes the missing workspace from a missing project without 
   assert.equal(local.version, null);
   assert.equal(local.models, null);
   assert.match(local.projectMembership, /verify/);
+  assert.match(local.policy, /profiles and exec approvals do not control AGY's native shell/);
 });

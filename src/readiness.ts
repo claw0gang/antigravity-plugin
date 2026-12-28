@@ -20,6 +20,7 @@ export async function inspectAntigravityReadiness(params: {
     project: config.project ? "configured" : "select a dedicated project in AGY",
     projectMembership: "verify workspace folders in AGY /projects",
     authentication: "managed by AGY",
+    policy: "CLI readiness does not verify session policy. OpenClaw tool profiles and exec approvals do not control AGY's native shell.",
     version: null as string | null,
     models: null as number | null,
     stage: "workspace",

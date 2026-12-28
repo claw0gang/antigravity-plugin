@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceTreeSha256": "4e14bc2684096644177036e3021f0243bb9c0935a280ae469ff310194c1469aa",
+  "sourceTreeSha256": "14c3042e40923f51854a49d1a592fc6595bbb88f16f72a5527bf506feebed44e",
   "files": [
     [
       ".gitignore",
@@ -12,15 +12,19 @@
     ],
     [
       "NOTICE.md",
-      "79a210baef583ebed2ae6de56c208f600da9e925d5a2fd9ab33e5377ae1394e9"
+      "896758864840990d7613d1b8c144ac26b64dc4ec5e9035775d5f3b422e83b0b4"
     ],
     [
       "README.md",
-      "d1ac815838d82ae3b8747db44f9b262458c0192022f0da6cd80c1300eedf151c"
+      "55900c6c1522f63ac92c626564fc5ee5bd9115cf0cbf0b87f7e86f7b5715224f"
     ],
     [
       "RELEASE-NOTES.md",
-      "5463be08fb643d284b6e2444d0adbda8a88255e4e025b7cbf79712499b67e6f2"
+      "c390923881a2156e45640d467306fd0bbd500db10c001f7ea5d1ab0ce7bb118d"
+    ],
+    [
+      "assets/icon.png",
+      "25ec4a337a14247dfee9ada83e95ad4e15dd6c8e438ff6b61ecc3e5c540429c7"
     ],
     [
       "build-toolchain.json",
@@ -28,47 +32,47 @@
     ],
     [
       "docs/ARCHITECTURE.md",
-      "823bb752fa4c1bf09537880493ce39dcc20fa684f712c01bcd8591d5698cf170"
+      "4d5db5ff9a7d304f603149bc5e3e0973c6063fde10a842308c9876391879e824"
     ],
     [
       "docs/BUILD.md",
-      "a4671a7b676de558bbb44dc7ae7c085b0b782fccfbf9dd8a2b60f008d2737508"
+      "d3b7f903dc2b2668cb53b03efc2b5ba840fb586ea65dd4b81ff302afa2a41924"
     ],
     [
       "docs/QUALIFICATION.md",
-      "49b3aad9d9114f55f09074296f29b6e522536bae184ca054d4152d8dadae4bea"
+      "4243f989c4a51ddca8e25defb36f998948f8f891123705205bc16cea8912c67b"
     ],
     [
       "docs/USER-GUIDE.md",
-      "dae5cb4c4166a53318cacabbf2deb92096ee90d1fb4312fe8b93d523a7dda21e"
+      "eab91ae08e4e26d866e5cd95517d8b53dd3fad28a8bb86955025f169908dc065"
     ],
     [
       "examples/openclaw.json5",
-      "6cb588efa54227e4c51be4874c29d78b6db6760c52623fda68b7bc3b58a4382e"
+      "6fd71431e14fdc70a425ea875571e6ee5a2a8ecae391feaee8c57ca9a0e3b11c"
     ],
     [
       "openclaw.plugin.json",
-      "91ee689696386b20d19a7c37c1d72df0e8f02bf8bc37098b0ab3151701e3d484"
+      "7bb0d5ffe1fa5a7cfc0da6cbdb4b730d5091f8efaad5061bbb22176ba7ccc708"
     ],
     [
       "package-lock.json",
-      "02eef709b97faae36af27db2478a151b40877740fd7d6d8b902a1ae7e7390f12"
+      "782153e3bc1d7e7fd4275f4983a205f71964eaa709faa0a018f6d526f2ef9bba"
     ],
     [
       "package.json",
-      "9b1eba6dd0894edcc305cae2de63e4f08db7cccf932df69e7c8cf6bd6710048a"
+      "7b39a8939dd7266c7d6d149488cf8e8b935b5b6ab805fa51117d6c3764e00b3d"
     ],
     [
       "public-export.json",
-      "1dc0ee6176dd40ba90293d277ad522f7002b7e056ab04bd79d5d53ca3af3d6e4"
+      "cdd22019d0434da40dfc2438fe34847af3edffd6da7a981ef40d854eedf00e2a"
     ],
     [
       "skills/antigravity-plugin/SKILL.md",
-      "5a122636bb69062b60aaa1c73deee7c92a16f4385ac100ac233a67a76dd81ffb"
+      "b8c811807b44b79397b6705022776100dc8d61def7037b15c01e5b4ef6730c39"
     ],
     [
       "src/cli/agy-process.ts",
-      "cf67b61969bab8986c66886e1c12c3972397abc0157bddf2ac974b50dc61fc36"
+      "91cac918a4fd9542dadc122627869486dfbc6b0d478f5cd72f0d0d1e436154b5"
     ],
     [
       "src/cli/args.ts",
@@ -80,7 +84,7 @@
     ],
     [
       "src/cli/capability-preflight.ts",
-      "82d1ce3882a8ddabf230f2aa3be219a5d971c27deb01f09e6c10296909e143a5"
+      "d8e7e16afa5e2caa33de133838eb37009bed095978696af35a18ad0f553508c1"
     ],
     [
       "src/cli/invocation-scope.ts",
@@ -96,7 +100,7 @@
     ],
     [
       "src/harness/diagnostics.ts",
-      "d4223874dc62f18228619aa12ec23e8ac7f922fbbb94005d7f43af60adae8d43"
+      "a6263a35ce771471502c13a9f82fc022fe96546e05031d9a9fdfa5545e40797b"
     ],
     [
       "src/harness/effort-probe.ts",
@@ -136,11 +140,11 @@
     ],
     [
       "src/harness/run-attempt.ts",
-      "d63b35ff81cc8bbaf819ddd778f62a228fb64a1e637c7e2c2f1e1ef4f3b73cf0"
+      "e346db5e67e204c6d4a301b08aedbed1fe82ba58fb3e47dd7d9f81fabcb5ba9a"
     ],
     [
       "src/harness/session-bindings.ts",
-      "11385c634fbbfdf8a5343cd7e5811ae32f872ea5f97661bea168a5f4008a7163"
+      "1310007ea7c94fae245fc46c083d163cd06193fe9823472e86aa6fee1bdca0cd"
     ],
     [
       "src/harness/tool-policy.ts",
@@ -196,11 +200,11 @@
     ],
     [
       "src/inventory-scope.ts",
-      "ada701aadfcb90e8f8c535d541542a05023ec7432af5720120239c0f5ec5f331"
+      "b1343bfa986b99b7c4b0bbc9f02809ed81dd938d882f49fceb1e07fabc0ba0ad"
     ],
     [
       "src/inventory.ts",
-      "66d772259f429fbe5c6abc8ce36b3cf79b036d69bc888d239713938ab4afab30"
+      "2b28b3dbe03589be8aac7d11369ad2b4e31632b12ad5f3d6a91aba72627ef758"
     ],
     [
       "src/protocol/agy-stream.ts",
@@ -216,7 +220,7 @@
     ],
     [
       "src/readiness.ts",
-      "ac0eb139787b7388bb6979dd96d77e8321264a43370b34f865d281c520a8dda8"
+      "6302bad92436777a1950ac6f51664acc38578ea5e39cedf88c9aab4dd8f9ca75"
     ],
     [
       "src/record.ts",
@@ -240,7 +244,7 @@
     ],
     [
       "tests/agy-process-regressions.test.ts",
-      "5dab34c4711348db0f8eb9a6f4cdc714f182fa51bdec474f2f9726114463a136"
+      "41d3da58922fc3df1d7d1f8b7f4832c8c4a50b7f95baa8a9051f69068bbd52b2"
     ],
     [
       "tests/agy-process.test.ts",
@@ -260,7 +264,7 @@
     ],
     [
       "tests/attempt-safety.test.ts",
-      "f8555e1e0aecc5022d4d9137a2153646c7cd5debe3ecb4ac97e3267d2ef846d8"
+      "6addfb3b2e0efd8fffaf676f080b9bd282fcdf5526ab8d1c02c3e40ebe87262d"
     ],
     [
       "tests/build-export.test.mjs",
@@ -268,7 +272,7 @@
     ],
     [
       "tests/capability-preflight.test.ts",
-      "2e6cf7eae11db1273c4d21c90e80b2968aa69c3b322350d0b2fb072f6f3434ab"
+      "cc2cc056e31a56650ea94843df062f593acc847c4b299a4e2f8c1e72cacecbb1"
     ],
     [
       "tests/catalog-projection.test.ts",
@@ -288,7 +292,7 @@
     ],
     [
       "tests/diagnostics.test.ts",
-      "582c8f3b5206e8bb07c0f92f49bb1f56d6c4315df45443f86751abc0542a79cf"
+      "7c3a07c4dbbb29ced5a2ebeb4c536c728587c331affc6b17eff2451e817ad314"
     ],
     [
       "tests/effort-probe.test.ts",
@@ -356,7 +360,7 @@
     ],
     [
       "tests/fixtures/ordinary-child-gateway.mjs",
-      "cafc792093ee4bdb814b4751c9463ad5cb967c23df6ce11875b4172543611e84"
+      "6c5a4867334115183b8abb03ad6a2b192d45a1df75bf0d1fef57785e0963a96b"
     ],
     [
       "tests/fixtures/source-sdk-absent.mjs",
@@ -372,7 +376,7 @@
     ],
     [
       "tests/host-context.test.ts",
-      "7a10f50e0f4f3fda718787563832c860dc9b5ca9ebc24d5b5a3cb7e4f5f8048c"
+      "287ac070dfd6d600676a42bed864a3db7b66cbf08bb11a060fad4062a1bd6aa8"
     ],
     [
       "tests/host-delivery-contract.test.ts",
@@ -388,7 +392,7 @@
     ],
     [
       "tests/inventory.test.ts",
-      "3c161ccbfae1ba26eda0cf41ad357636a886dfb0ee13d598938c55b9dda191c3"
+      "e837d2e2cbf3e534b8acefdf4c3078ec0e973cf09a40ae362ce135ef1784f23e"
     ],
     [
       "tests/manifest.test.ts",
@@ -408,7 +412,7 @@
     ],
     [
       "tests/native-runtime.test.ts",
-      "f5295dff9cbe3e9364239bb83b8f1f47718e46218948bf20abfe1d3c6d20ccc4"
+      "af5d4414225c79f8324b273d7f7fa7679f35cbf96c8e004634769c528ac1de86"
     ],
     [
       "tests/native-tool-terminal.test.ts",
@@ -424,7 +428,7 @@
     ],
     [
       "tests/package.test.ts",
-      "674c4d0e3c116240f979803fdfcaa73024c0b69cf4374dbc602c1550bb1da80e"
+      "23e9d437f2dd86fdf70432e534a7d91964991d72452e46c541dddb03bf81d619"
     ],
     [
       "tests/provider-discovery.test.ts",
@@ -468,7 +472,7 @@
     ],
     [
       "tests/sdk-session-contract-observation.mjs",
-      "36a8a0a44dfada0160062f1028a659e7de91715e536093e7687ccab0f15e7d36"
+      "7e55db56cc3d7a4a5f505de706e6b095addd616e8878bebfb4b24a9645d647e1"
     ],
     [
       "tests/session-bindings.test.ts",
@@ -496,7 +500,7 @@
     ],
     [
       "tests/usage.test.ts",
-      "7f7bafb19524c29b767963d294827e74856d6af56a239a9400b1e950bd6f389a"
+      "e38f44d023c981d099b3972e34bd8ff3de7d4625106ce0ff525e3cdc424f1bb6"
     ],
     [
       "tools/build-artifact.mjs",

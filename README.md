@@ -1,85 +1,54 @@
 # Antigravity for OpenClaw
 
-Run Google’s Antigravity CLI (`agy`) in a main chat or as an ordinary OpenClaw subagent. OpenClaw manages the chat and delivers the result. AGY handles sign-in, reasoning and tools on the Gateway host.
+Use Google Antigravity CLI (`agy`) in a chat or as an OpenClaw child agent. Continue the same conversation, return files and check quota.
 
-## 1. Prepare AGY
+**AGY runs as the Gateway user.** It can read and edit files, run commands and send task data to Google and model providers. OpenClaw exec approvals do not control AGY’s shell. If you require workspace-only access, read-only work or host approvals, keep those policies and use a runtime that enforces them. [Data and permissions](NOTICE.md)
 
-Use a trusted, single-user environment. AGY can read and change files and run commands. Review the [service terms and data handling](NOTICE.md) before granting access.
+## Prepare AGY
 
-Use a current [OpenClaw](https://docs.openclaw.ai/) and [install AGY](https://antigravity.google/docs/install/?tab=cli) on the Gateway host. Tested with OpenClaw 2026.12.6 and 2026.12.10 and AGY 1.5.30. As the **Gateway OS user**, run the following commands. Skip login if already signed in.
+1. As the Gateway OS user, check [AGY](https://antigravity.google/docs/install/?tab=cli) with `agy login --status`. Reuse the intended login. Run `agy login` only if signed out.
+2. Open `agy` and use `/projects` to create a dedicated local project containing only the intended agent workspace. Copy its project ID. Keep only intended hooks, MCP servers and customizations.
+3. Check `agy models` and `agy usage`. For subscription-only use, verify included quota, disable credits and overages, and avoid API credentials and paid fallbacks.
 
-```sh
-agy --version
-agy login
-agy
-```
+## Install or upgrade
 
-In AGY, open `/projects`. Create a dedicated local [project](https://antigravity.google/docs/projects/?tab=cli), add your OpenClaw agent’s workspace folder and copy the project ID. Exit AGY. Keep credentials in AGY.
-
-## 2. Install or upgrade
-
-Review the [capabilities and installation checks](docs/USER-GUIDE.md#installation-checks) before using `--accept-capabilities`. Choose one path on the Gateway host.
-
-**New install** — Install the current ClawHub release.
+Review the [installation checks](docs/USER-GUIDE.md#installation-checks) and confirm authorization first. Stop if `plugins.deny` blocks `antigravity` or an active `plugins.allow` excludes it. For upgrades, back up configuration and drain active runs. Choose one command after 0.3.6 is available on ClawHub.
 
 ```sh
-openclaw plugins install clawhub:@claw0gang/antigravity --accept-capabilities
+# New install
+openclaw plugins install clawhub:@claw0gang/antigravity@0.3.6 --no-enable --accept-capabilities
 ```
 
-**Upgrade from 0.3.4** — Back up your configuration, let active runs finish and stop the Gateway through its service manager (`openclaw gateway stop` for a CLI-managed service). Keep your settings. Do not uninstall.
+```sh
+# Replace an existing 0.3.5 ClawHub install, including a version pin
+openclaw plugins install clawhub:@claw0gang/antigravity@0.3.6 --force --no-enable --accept-capabilities
+```
 
-- The 0.3.4 instructions pinned `@0.3.4`. Updating by ID can keep that pin. To replace it with an exact 0.3.5 pin, use the following command. Here `--force` allows replacement of the installed plugin. Security checks still apply.
+On OpenClaw 2026.12.22, `--no-enable` preserves enablement and access lists. `--force` replaces the installed copy. Confirm source and version with `openclaw plugins inspect antigravity`.
 
-  ```sh
-  openclaw plugins install clawhub:@claw0gang/antigravity@0.3.5 --force --accept-capabilities
-  ```
+## Configure the agent
 
-- For an **unpinned** ClawHub install, preview the update and run the second command only if the target is the version you want. If the preview keeps the old pin, use the exact replacement command above.
-
-  ```sh
-  openclaw plugins update antigravity --dry-run
-  openclaw plugins update antigravity --accept-capabilities
-  ```
-
-Run `openclaw plugins inspect antigravity` and confirm the intended version and ClawHub source. Check that your project and existing allowlists are intact before continuing.
-
-## 3. Route your agent to AGY
-
-Merge these fields into the active `openclaw.json`. Replace the project ID and use your agent’s ID in place of `main` if different. Keep other entries and settings. If you use `plugins.allow`, include `antigravity`. If a model allowlist applies, it must permit the selected ID. **Allowing a model alone does not select the runtime.** Set the mapping on the agent even if the model already appears in the picker.
+Merge into `openclaw.json` only for authorized use. Preserve intentionally disabled entries. Replace the project ID and adjust `main` to the target agent. Verify model policy permits the exact model. The wildcard routes models to the runtime.
 
 ```json5
 {
-  plugins: {
-    entries: {
-      antigravity: {
-        enabled: true,
-        config: { project: "YOUR-AGY-PROJECT-ID" },
-      },
-    },
-  },
-  agents: {
-    entries: {
-      main: {
-        models: {
-          "antigravity/*": { agentRuntime: { id: "antigravity" } },
-        },
-      },
-    },
-  },
+  plugins: { entries: { antigravity: {
+    enabled: true,
+    config: { project: "YOUR-AGY-PROJECT-ID", sandbox: true,
+      dangerouslySkipPermissions: false, addDirs: [] }
+  } } },
+  agents: { entries: { main: {
+    models: { "antigravity/*": { agentRuntime: { id: "antigravity" } } }
+  } } }
 }
 ```
 
-Run `openclaw config validate` before starting or reloading. If the plugin is disabled, run `openclaw plugins enable antigravity --accept-capabilities`. Start a stopped Gateway through its service manager (`openclaw gateway start` for a CLI-managed service). A running Gateway normally applies installation directly. Then check readiness and the model list.
+Run `openclaw config validate`, apply the configuration through your Gateway service manager and run `openclaw antigravity doctor`.
 
-```sh
-openclaw antigravity doctor
-openclaw models list --agent main --provider antigravity --refresh
-```
+**Tool deny lists.** A chat or child can stop before inference if OpenClaw cannot identify a denied tool or AGY cannot enforce a restriction. Keep required protections and [check the effective policy](docs/USER-GUIDE.md#tool-policy-refusals).
 
-## 4. Try a chat
+- **Direct chat** — Choose an available model such as `antigravity/gemini-4-hydrogen-low` in a new session. Keep native effort. For a dedicated primary with no fallback, see the [example](examples/openclaw.json5).
+- **Child** — Keep a tool-capable OpenClaw parent as primary. Ask it to spawn the exact model in isolated run mode, keep the child, yield and relay the verified result. Continue via the same child key. This plugin provides no OpenClaw tool or MCP bridge to AGY.
+- **Quota** — Send `/agyusage` in a private admin Control UI chat. Shared Usage shows activity without AGY quota.
 
-- **Main chat** — In Control UI, open **New session**, choose **main** and select an available model such as `antigravity/gemini-4-hydrogen-medium`. Leave thinking at **Off** to keep the model’s native effort. Send “Remember amber for this chat.” Then ask “What color did I give you?” in the same chat.
-- **Subagent** — In a separate chat with an OpenClaw parent that can delegate, ask “Spawn one ordinary subagent using antigravity/gemini-4-hydrogen-medium. Ask it for a fruit, wait for completion and relay the answer. Keep the child for follow-up.” Then ask the parent to have that same child describe its fruit. Substitute an exact live model ID if needed.
-- **Quota** — As a Gateway admin, send `/agyusage` alone in a private Control UI chat. It uses no model turn and the result stays in chat history. Alternatively run `openclaw antigravity usage` locally. Shared Usage and status views omit AGY quota.
-
-If the picker is empty, wait briefly and refresh. See the [user guide](docs/USER-GUIDE.md) for policy limits, file delivery and troubleshooting, the [configuration example](examples/openclaw.json5) and [0.3.5 release notes](RELEASE-NOTES.md).
+[User guide](docs/USER-GUIDE.md) · [Release notes](RELEASE-NOTES.md)

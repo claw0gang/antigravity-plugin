@@ -69,17 +69,15 @@ function normalizeRequiredFlags(requiredFlags: readonly string[]): readonly stri
   return Object.freeze(required);
 }
 
-function findHelpFlagIndex(help: string, flag: string): number {
-  return help.split(/\r?\n/u).findIndex((line) => {
-    const advertised: readonly string[] = line.match(/--[a-z][a-z0-9-]*/gu) ?? [];
-    return advertised.includes(flag);
-  });
+function findHelpFlagIndex(lines: readonly string[], flag: string): number {
+  // Match declarations, including "-p, --print". AGY's input description
+  // also mentions --output-format and stderr can contain unrelated warnings.
+  return lines.findIndex(line => /^\s*(?:-\w,?\s+)?(--[a-z][a-z0-9-]*)(?=[=\s]|$)/u.exec(line)?.[1] === flag);
 }
 
-function inspectHelpFlags(help: string, required: readonly string[]): readonly string[] {
-  const lines = help.split(/\r?\n/u);
+function inspectHelpFlags(lines: readonly string[], required: readonly string[]): readonly string[] {
   for (const flag of required) {
-    const index = findHelpFlagIndex(help, flag);
+    const index = findHelpFlagIndex(lines, flag);
     if (index < 0) throw new AgyCapabilityError(`AGY required capability missing: ${flag}`);
     if (flag === "--input-format" || flag === "--output-format") {
       let description = lines[index] ?? "";
@@ -94,9 +92,9 @@ function inspectHelpFlags(help: string, required: readonly string[]): readonly s
   return Object.freeze([...required]);
 }
 
-function rootHelpProvesStreamTransport(help: string): boolean {
+function rootHelpProvesStreamTransport(lines: readonly string[]): boolean {
   try {
-    inspectHelpFlags(help, [...STREAM_TRANSPORT_FLAGS]);
+    inspectHelpFlags(lines, [...STREAM_TRANSPORT_FLAGS]);
     return true;
   } catch (error) {
     if (error instanceof AgyCapabilityError) return false;
@@ -105,7 +103,7 @@ function rootHelpProvesStreamTransport(help: string): boolean {
 }
 
 export function inspectAgyHelp(help: string, requiredFlags: readonly string[] = []): readonly string[] {
-  return inspectHelpFlags(help, normalizeRequiredFlags(requiredFlags));
+  return inspectHelpFlags(help.split(/\r?\n/u), normalizeRequiredFlags(requiredFlags));
 }
 
 /**
@@ -126,7 +124,7 @@ export async function preflightAgyCapabilities(params: {
   const required = normalizeRequiredFlags(params.requiredFlags ?? []);
   let outputBytes = 0;
 
-  const query = async (args: readonly string[], label: string): Promise<ProbeResult> => {
+  const query = async (args: readonly string[], label: string, expect: "success" | "rejection" = "success"): Promise<ProbeResult> => {
     params.scope.assertActive();
     const timeoutMs = deadline - performance.now();
     if (timeoutMs <= 0) throw new AgyCapabilityError("AGY capability preflight deadline expired");
@@ -137,7 +135,11 @@ export async function preflightAgyCapabilities(params: {
     if (performance.now() >= deadline) throw new AgyCapabilityError("AGY capability preflight deadline expired");
     outputBytes += Buffer.byteLength(result.stdout, "utf8") + Buffer.byteLength(result.stderr, "utf8");
     if (outputBytes > AGY_CAPABILITY_PREFLIGHT_OUTPUT_BYTES) throw new AgyCapabilityError("AGY capability preflight output limit exceeded");
-    if (result.exitCode !== 0) throw new AgyCapabilityError(`AGY ${label} failed (exit ${result.exitCode}); native diagnostics withheld`);
+    if (expect === "rejection") {
+      if (result.exitCode === 0) throw new AgyCapabilityError(`AGY --help ignores unknown options, cannot confirm ${label}`);
+    } else if (result.exitCode !== 0) {
+      throw new AgyCapabilityError(`AGY ${label} failed (exit ${result.exitCode}); native diagnostics withheld`);
+    }
     return result;
   };
 
@@ -152,24 +154,34 @@ export async function preflightAgyCapabilities(params: {
     if (required.includes("--agent") && !atLeast(versionParts, [1, 3, 4])) {
       throw new AgyCapabilityError("AGY 1.3.4 or newer is required to reject a missing named agent in headless mode");
     }
-    const help = (await query(["--help"], "--help")).stdout;
+    // AGY 1.6.4 prints the entire option list to stderr on exit zero.
+    const { stdout, stderr } = await query(["--help"], "--help");
+    const lines = [stdout, stderr].join("\n").split(/\r?\n/u);
 
     // A single closed-stdin --help parse tests the complete combination of hidden flags.
     const hidden: string[] = [];
     const labels: string[] = [];
     for (const flag of required.filter((value) => !STREAM_TRANSPORT_FLAGS.has(value))) {
-      if (findHelpFlagIndex(help, flag) >= 0) continue;
+      if (findHelpFlagIndex(lines, flag) >= 0) continue;
       const probe = PARSER_PROBE_ARGS[flag];
       if (!probe) throw new AgyCapabilityError(`AGY required capability missing: ${flag}`);
       hidden.push(...probe);
       labels.push(flag);
     }
 
-    if (!rootHelpProvesStreamTransport(help)) {
+    if (!rootHelpProvesStreamTransport(lines)) {
       hidden.push("--input-format", "stream-json", "--output-format", "stream-json");
       labels.push("stream-json");
     }
-    if (hidden.length) await query([...hidden, "--help"], `${labels.join(" ")} parser probe`);
+    if (hidden.length) {
+      const label = labels.join(" ");
+      const probe = await query([...hidden, "--help"], `${label} parser probe`);
+      // Some builds (including 1.6.4) echo root help even for unknown
+      // options. Only trust an echo if the same parser rejects a control.
+      if (probe.stdout === stdout && probe.stderr === stderr) {
+        await query(["--antigravity-unsupported-flag", "--help"], label, "rejection");
+      }
+    }
     return Object.freeze({
       version,
       advertisedFlags: required,

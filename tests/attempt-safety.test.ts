@@ -254,6 +254,40 @@ for (const foreignWrite of [false, true]) test(foreignWrite
   } finally { release(); await mock.cleanup(); }
 });
 
+for (const phase of ["claim", "bind"] as const) {
+  test(`settlement drains a committed ${phase} receipt after the caller stops waiting`, async () => {
+    const mock = await fixture();
+    try {
+      const controller = new AbortController();
+      const request = attempt(mock.root, { abortSignal: controller.signal });
+      const sessionKey = request.sessionKey!;
+      const { runtime, rows } = createSourceSessionRuntime([{ sessionKey, sessionId: request.sessionId }]);
+      const patch = runtime.prepareSessionEntryPatch.bind(runtime);
+      let writes = 0;
+      runtime.prepareSessionEntryPatch = async (params) => {
+        const receipt = await patch(params);
+        if (++writes === (phase === "claim" ? 1 : 2)) {
+          if (phase === "bind") controller.abort();
+          // Cross the claim timeout or let the aborted stream detach its init callback.
+          await new Promise((resolve) => setTimeout(resolve, phase === "claim" ? 1150 : 250));
+        }
+        return receipt;
+      };
+      const result = await runAntigravityAttempt({
+        hostContracts: sourceHostContracts(), attempt: request,
+        pluginConfig: resolveAntigravityPluginConfig({ command: mock.command }),
+        sessionBindings: new AntigravitySessionBindings(runtime, { atomicMutation: sourceSessionMutation }),
+      });
+      assert.equal(result.terminal.kind, phase === "claim" ? "timeout" : "aborted");
+      assert.equal(writes, phase === "claim" ? 2 : 3);
+      const state = rows.get(sessionKey)?.pluginExtensions?.antigravity;
+      assert.equal(state?.activeAttempt, undefined);
+      if (phase === "claim") assert.equal(await exists(mock.calls), false);
+      else assert.equal((state?.binding as { conversationId: string }).conversationId, "native-conversation");
+    } finally { await mock.cleanup(); }
+  });
+}
+
 test("cancel during scoped discovery prevents inference and prompt submission", async () => {
   const mock = await fixture("slow-discovery");
   try {

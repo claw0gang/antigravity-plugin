@@ -1,14 +1,17 @@
 ---
 name: antigravity-plugin
-description: Delegate to Google Antigravity CLI through an ordinary OpenClaw subagent and continue its session.
+description: Delegate a task to an Antigravity child through OpenClaw session tools and continue that same child.
 user-invocable: false
 ---
 
 # Antigravity subagents
 
-- Use `sessions_spawn` with the requested, available `antigravity/<native-id>`. Keep the child for follow-up when needed. Never silently switch models or invoke AGY directly to manage a child.
-- Yield to OpenClaw for completion, then relay the result and any requested attachment. Continue with `sessions_send` to the original child session key.
-- Use absolute paths within the authorized workspace / AGY project scope. Configuration is persistent. Preserve the caller’s restrictions. Report policy, sandbox, permission or runtime failures without expanding access or changing configuration.
-- The `antigravity/*` mapping selects the runtime. Legacy `antigravity-cli/*` sessions need a new chat.
+For requested delegation, use the parent’s admitted OpenClaw tools. Preserve the requested model, effort, permissions and working directory. Use absolute paths within the authorized workspace / AGY project scope.
+
+1. Call `sessions_spawn` once with the task, exact available `antigravity/<native-id>`, `runtime: "subagent"`, `mode: "run"`, `context: "isolated"` and `cleanup: "keep"`. Retain the returned child session key and run ID.
+2. Call `sessions_yield`. Verify successful completion for that run before relaying the actual answer and requested attachments. Never report success from a spawn acknowledgement or failure notice.
+3. For follow-up, use `sessions_send` with the original child key, `mode: "followup"`, `timeoutSeconds: 0` and the new message. Yield again and verify the new completion.
+
+Report blocked or uncertain outcomes. Never replay uncertain work, substitute another model, run AGY directly or use Gateway `tools.invoke`. Configuration is persistent. Leave it unchanged. `antigravity/*` is a routing pattern. Legacy `antigravity-cli/*` sessions require a new chat.
 
 [User guide](https://github.com/claw0gang/antigravity-plugin/blob/main/docs/USER-GUIDE.md)

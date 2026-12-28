@@ -4,6 +4,7 @@ import { readFile } from "node:fs/promises";
 import { createInvocationScope } from "../src/cli/invocation-scope.ts";
 import { preflightAgyCapabilities, inspectAgyHelp, parseAgyVersion } from "../src/cli/capability-preflight.ts";
 import { parseAgyModelsOutput } from "../src/harness/model-catalog.ts";
+import { AGY_EFFORT_FLAGS } from "../src/harness/effort-probe.ts";
 
 const STREAM_PROBE = ["--input-format", "stream-json", "--output-format", "stream-json", "--help"];
 const MODEL_PROBE = ["--model", "antigravity-capability-probe", "--help"];
@@ -45,6 +46,34 @@ test("missing critical flags or stream-json option fail without accepting prefix
   assert.throws(() => inspectAgyHelp(help.replace("--conversation", "--conversation-future")), /missing: --conversation/);
   assert.throws(() => inspectAgyHelp(help.replace("Input: text, stream-json", "Input: text")), /--input-format stream-json/);
   assert.throws(() => inspectAgyHelp(help, ["--unknown-required"]), /missing: --unknown-required/);
+});
+
+test("AGY 1.6.4 advertises effort and stream options on stderr without another probe", async () => {
+  // Selected lines from the signed-out Linux x64 binary's --help (empty stdout).
+  const stderr = `Usage of agy:
+  --conversation                  Resume a previous conversation by ID
+  --effort                        Reasoning effort for the current CLI session (none|low|medium|high|xhigh|max)
+  --input-format                  Input format for print mode (text, stream-json). stream-json reads one NDJSON message per line from stdin and runs a turn for each; it requires --output-format stream-json (default text)
+  --model                         Model for the current CLI session
+  --output-format                 Output format for print mode (text, json, stream-json) (default text)
+  -p                              Short alias for --print
+  --print                         Run a single prompt non-interactively and print the response
+  --print-timeout                 Optional time limit for print mode; 0 waits until the turn completes (default 0s)
+  --project                       Project ID or project name for the current CLI session
+  --settings                      Settings for this session only, never saved: a JSON object of settings.json keys, inline or as a file path`;
+  const scope = createInvocationScope({ command: process.execPath, env: {} });
+  const result = await preflightAgyCapabilities({
+    scope, requiredFlags: ["--project", ...AGY_EFFORT_FLAGS], requireExistingConversation: true,
+    execute: async ({ args }) => {
+      if (args[0] === "--version") return { exitCode: 0, stdout: "1.6.4", stderr: "" };
+      assert.deepEqual(args, ["--help"]);
+      return { exitCode: 0, stdout: "", stderr };
+    },
+  });
+  assert.ok(result.advertisedFlags.includes("--effort"));
+  // A mention in the input description or a diagnostic is not an option.
+  const missing = stderr.replace(/^  --output-format .*$/mu, "warning: --output-format stream-json unavailable");
+  assert.throws(() => inspectAgyHelp(missing), /missing: --output-format/);
 });
 
 test("preflight parser-probes documented stream transport when root help omits print-mode stream flags", async () => {
@@ -90,6 +119,20 @@ test("preflight parser-probes known print-mode flags omitted from root help", as
   }});
   assert.equal(result.version, "1.2.2");
   assert.deepEqual(seen, [["--version"], ["--help"], combined]);
+});
+
+test("unchanged help cannot prove hidden flags if an unknown flag also succeeds", async () => {
+  const scope = createInvocationScope({ command: process.execPath, env: {} });
+  const help = await readFile(new URL("./fixtures/agy/1.2.2/help.txt", import.meta.url), "utf8");
+  const stderr = help.replace(/^  --model .*$/mu, "");
+  for (const controlExit of [0, 2]) {
+    const check = preflightAgyCapabilities({ scope, execute: async ({ args }) => {
+      if (args[0] === "--version") return { exitCode: 0, stdout: "1.2.2", stderr: "" };
+      return { exitCode: args[0] === "--antigravity-unsupported-flag" ? controlExit : 0, stdout: "", stderr };
+    } });
+    if (controlExit === 0) await assert.rejects(check, /cannot confirm --model/);
+    else assert.ok((await check).advertisedFlags.includes("--model"));
+  }
 });
 
 test("failed hidden model parser probe blocks admission and withholds diagnostics", async () => {

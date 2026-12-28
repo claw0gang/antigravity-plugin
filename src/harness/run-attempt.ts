@@ -186,30 +186,32 @@ export async function runAntigravityAttempt(params: {
   let completed: AntigravityAttemptResult;
   let partialSnapshot: AgyStreamPartialSnapshot | undefined;
   let lease: Awaited<ReturnType<AntigravitySessionBindings["beginAttempt"]>> | undefined;
+  let pendingClaim: ReturnType<AntigravitySessionBindings["beginAttempt"]> | undefined;
+  let pendingBind: Promise<void> | undefined;
   let stage: DiagnosticStage = "session_prepare";
   let primaryDiagnostic: Error | undefined;
 
   const startedMonoMs = params.startedMonoMs ?? performance.now();
   let runDeadlineMonoMs = Infinity;
-  // A pending read has no mutation authority. Bound its consumer and recheck
-  // cancellation after settlement; never use a late read to launch native work.
-  const readSession = async <T>(read: () => Promise<T>): Promise<T> => {
+  // Bound the caller's wait and recheck cancellation after settlement.
+  // Session writes also check their own authority at the host commit edge.
+  const awaitSession = async <T>(work: () => Promise<T>): Promise<T> => {
     if (attempt.abortSignal?.aborted) throw new InvocationScopeError("aborted", "ANTIGRAVITY session operation aborted");
     attempt.hostCapabilities.assertActive();
     const remaining = Math.min(1_000, runDeadlineMonoMs - performance.now());
-    if (remaining <= 0) throw new InvocationScopeError("timeout", "ANTIGRAVITY session read deadline expired");
+    if (remaining <= 0) throw new InvocationScopeError("timeout", "ANTIGRAVITY session operation deadline expired");
     let timer: ReturnType<typeof setTimeout> | undefined;
     let abort: (() => void) | undefined;
     try {
-      const result = await Promise.race([read(), new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new InvocationScopeError("timeout", "ANTIGRAVITY session read exceeded its allowance")), remaining);
-        abort = () => reject(new InvocationScopeError("aborted", "ANTIGRAVITY session read aborted"));
+      const result = await Promise.race([work(), new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new InvocationScopeError("timeout", "ANTIGRAVITY session operation exceeded its allowance")), remaining);
+        abort = () => reject(new InvocationScopeError("aborted", "ANTIGRAVITY session operation aborted"));
         attempt.abortSignal?.addEventListener("abort", abort, { once: true });
         if (attempt.abortSignal?.aborted) abort();
       })]);
       if (attempt.abortSignal?.aborted) throw new InvocationScopeError("aborted", "ANTIGRAVITY session operation aborted");
       attempt.hostCapabilities.assertActive();
-      if (performance.now() >= runDeadlineMonoMs) throw new InvocationScopeError("timeout", "ANTIGRAVITY session read deadline expired");
+      if (performance.now() >= runDeadlineMonoMs) throw new InvocationScopeError("timeout", "ANTIGRAVITY session operation deadline expired");
       return result;
     } finally {
       if (timer !== undefined) clearTimeout(timer);
@@ -222,7 +224,7 @@ export async function runAntigravityAttempt(params: {
     assertOpenClawAttemptCapabilities(attempt);
     attempt.hostCapabilities.assertActive();
     const host = requireAntigravityHostContracts(params.hostContracts);
-    const existingBinding = await readSession(() => sessionBindings.resolve(sessionIdentity, params.nativePolicy));
+    const existingBinding = await awaitSession(() => sessionBindings.resolve(sessionIdentity, params.nativePolicy));
     attempt.hostCapabilities.assertActive();
     const projection = projectAntigravityHostContext(attempt, {
       ...(pluginConfig.agent ? { nativeAgentName: pluginConfig.agent } : {}),
@@ -265,7 +267,7 @@ export async function runAntigravityAttempt(params: {
         projection.assertCurrent();
         lease?.assertActive();
       },
-      assertCurrent: async () => { if (lease) await inSessionOrder(() => readSession(() => lease!.assertCurrent())); },
+      assertCurrent: async () => { if (lease) await inSessionOrder(() => awaitSession(() => lease!.assertCurrent())); },
       purpose: "attempt",
       owner: { agentId: attempt.agentId, workspaceDir: attempt.workspaceDir, sessionId: attempt.sessionId },
       projectSelection: { ...(pluginConfig.project ? { project: pluginConfig.project } : {}), newProject: pluginConfig.newProject },
@@ -314,7 +316,7 @@ export async function runAntigravityAttempt(params: {
         thinkLevel: attempt.thinkLevel, liveModels,
         ...(existingBinding ? { boundModelId: existingBinding.modelId } : {}),
       });
-      if (!isDeepStrictEqual(existingBinding, await readSession(() => sessionBindings.resolve(sessionIdentity, params.nativePolicy)))) {
+      if (!isDeepStrictEqual(existingBinding, await awaitSession(() => sessionBindings.resolve(sessionIdentity, params.nativePolicy)))) {
         throw new Error("ANTIGRAVITY canonical binding changed during preparation; restart from the current host session");
       }
       scope.assertActive();
@@ -324,7 +326,6 @@ export async function runAntigravityAttempt(params: {
     // the lease to its binding; it does not identify an AGY account or project.
     const bindingScopeKey = existingBinding?.scopeKey ?? randomUUID();
     let claimAllowed = true;
-    let claimTimer: ReturnType<typeof setTimeout> | undefined;
     const assertClaimActive = guardSessionAuthority(attempt.hostCapabilities.assertActive, () => {
       if (!claimAllowed) throw new Error("ANTIGRAVITY session claim callback was retired");
       projection.assertCurrent();
@@ -332,37 +333,37 @@ export async function runAntigravityAttempt(params: {
       if (performance.now() >= scope.deadlineMonoMs) throw new InvocationScopeError("timeout", "AGY session preparation deadline expired");
     });
     try {
-      lease = await Promise.race([
-        sessionBindings.beginAttempt({ ...sessionIdentity, modelId: resolvedModel?.modelId ?? requestedModelId,
+      lease = await awaitSession(() => {
+        pendingClaim = sessionBindings.beginAttempt({ ...sessionIdentity, modelId: resolvedModel?.modelId ?? requestedModelId,
           scopeKey: bindingScopeKey, ...(params.nativePolicy ? { nativePolicy: params.nativePolicy } : {}),
-          assertActive: assertClaimActive }),
-        new Promise<never>((_, reject) => { claimTimer = setTimeout(() => {
-          claimAllowed = false;
-          reject(new InvocationScopeError("timeout", "AGY session preparation exceeded its bounded allowance"));
-        }, Math.max(0, Math.min(1_000, scope.deadlineMonoMs - performance.now()))); }),
-      ]);
-    } finally { if (claimTimer !== undefined) clearTimeout(claimTimer); }
+          assertActive: assertClaimActive });
+        return pendingClaim;
+      });
+    } catch (error) {
+      claimAllowed = false;
+      throw error;
+    }
     if (existingBinding?.epoch !== lease.binding?.epoch ||
         existingBinding?.conversationId !== lease.binding?.conversationId) {
       throw new Error("ANTIGRAVITY canonical binding changed during preparation; restart from the current host session");
     }
-    await readSession(() => lease!.assertCurrent());
+    await awaitSession(() => lease!.assertCurrent());
     scope.assertActive();
     // The default exact-model path retains the existing lease-before-probe
     // ordering. An effort-selected lease already owns the native-resolved ID;
     // confirm that both IDs remain advertised under the current lease.
     if (!resolvedModel) {
       await preflight(false);
-      await readSession(() => lease!.assertCurrent());
+      await awaitSession(() => lease!.assertCurrent());
       scope.assertActive();
       const liveModels = await acquireInventory();
-      await readSession(() => lease!.assertCurrent());
+      await awaitSession(() => lease!.assertCurrent());
       resolvedModel = resolveAgyAttemptModel({
         modelId: requestedModelId, thinkLevel: attempt.thinkLevel, liveModels,
       });
     } else {
       const currentModels = await acquireInventory();
-      await readSession(() => lease!.assertCurrent());
+      await awaitSession(() => lease!.assertCurrent());
       if (!currentModels.some(row => row.id === resolvedModel!.modelId &&
           row.name === resolvedModel!.selectedEffort?.label) ||
           !currentModels.some(row => row.id === requestedModelId)) {
@@ -396,7 +397,7 @@ export async function runAntigravityAttempt(params: {
       } : {}),
     });
     if (materialized.paths.length) cleanupImages = materialized.cleanup;
-    await readSession(() => lease!.assertCurrent());
+    await awaitSession(() => lease!.assertCurrent());
     scope.assertActive();
     const stdin = materialized.paths.length ? encodeAgyPromptInput(materialized.prompt) : input;
     const selection = {
@@ -427,8 +428,12 @@ export async function runAntigravityAttempt(params: {
       ...(existingBinding ? { expectedConversationId: existingBinding.conversationId } : {}),
       async onEvent(event, context) {
         context.assertActive();
-        await readSession(() => lease!.assertCurrent());
-        context.assertActive();
+        // Private text fragments and checkpoints have no host effect. The
+        // process owner poll remains active, and previews check at publication.
+        if (event.event !== "step_update" || event.step_update.step_type === "tool") {
+          await awaitSession(() => lease!.assertCurrent());
+          context.assertActive();
+        }
         if (event.event === "init") {
           stage = "init_bind";
           const conversationId = event.conversation_id;
@@ -440,7 +445,7 @@ export async function runAntigravityAttempt(params: {
             );
           }
           if (!existingBinding) {
-            await inSessionOrder(async () => {
+            pendingBind = inSessionOrder(async () => {
               context.assertActive();
               await sessionBindings.bindFresh({
                 ...sessionIdentity,
@@ -450,6 +455,8 @@ export async function runAntigravityAttempt(params: {
                 assertActive: () => context.signal.throwIfAborted(),
               });
             });
+            await pendingBind;
+            pendingBind = undefined;
             context.assertActive();
           }
           conversationBound = true;
@@ -470,10 +477,10 @@ export async function runAntigravityAttempt(params: {
           if (!host.preview.evidence.trim()) throw new Error("ANTIGRAVITY preview adapter has no qualification reference");
           const update = preview.accept(event);
           if (update) {
-            await readSession(() => lease!.assertCurrent());
+            await awaitSession(() => lease!.assertCurrent());
             const assertCommitAllowed = () => { context.assertActive(); lease!.assertActive(); };
             await host.preview.publish({ ...update, signal: context.signal, assertCommitAllowed,
-              assertCurrent: async () => { await readSession(() => lease!.assertCurrent()); assertCommitAllowed(); },
+              assertCurrent: async () => { await awaitSession(() => lease!.assertCurrent()); assertCommitAllowed(); },
               markDelivered: () => { assertCommitAllowed(); context.markOutputDelivered(); },
             });
             assertCommitAllowed();
@@ -482,9 +489,9 @@ export async function runAntigravityAttempt(params: {
         if (event.event === "step_update" && event.step_update.step_type === "tool") {
           nativeToolActivityObserved = true;
           const resolution = observeNativeToolTerminal(attempt, event.step_update);
-          if (resolution !== undefined) {
-            if (resolution.lastToolError !== undefined) lastToolError = resolution.lastToolError;
-          }
+          // A resolution without an error clears a recovered failure. ACTIVE
+          // updates have no resolution and leave the prior observation intact.
+          if (resolution) lastToolError = resolution.lastToolError;
           if (attempt.onAgentEvent) {
             context.assertActive();
             lease!.assertActive();
@@ -557,12 +564,12 @@ export async function runAntigravityAttempt(params: {
   // deadline. A blocked observer cannot extend settlement by another timeout window.
   const cleanupDeadline = Math.min(evidence.termination.settlementDeadlineMonoMs ?? Infinity, performance.now() + 2_000);
   const priorDiagnostic = () => terminalDiagnostic(completed.terminal) ?? primaryDiagnostic;
-  const boundedCleanup = async (work: () => Promise<void>): Promise<void> => {
+  const boundedCleanup = async <T>(work: () => Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const remaining = cleanupDeadline - performance.now();
     if (remaining <= 0) throw new Error("AGY cleanup allowance exhausted");
     try {
-      await Promise.race([
+      return await Promise.race([
         Promise.resolve().then(work),
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("AGY cleanup timed out")), remaining); }),
       ]);
@@ -584,33 +591,43 @@ export async function runAntigravityAttempt(params: {
       ...(lastToolError ? { lastToolError } : {}),
     });
   }
+  const revokeDelivery = (stage: "final_authority" | "settlement", error: unknown) => {
+    const diagnostic = appendDiagnostic(priorDiagnostic(), stage, error, evidence);
+    const terminal = completed.terminal.kind === "ok"
+      ? failureTerminal(attempt, error, diagnostic)
+      : agentHarnessAttemptTerminal.setFailure(completed.terminal, { source: "prompt", error: diagnostic });
+    completed = {
+      ...buildAntigravityFailureResult({ attempt, evidence, error: diagnostic, terminal,
+        suppressNativeOutput: true, ...(partialSnapshot ? { partialSnapshot } : {}) }),
+      ...(completed.antigravityDeliveryGuard ? { antigravityDeliveryGuard: completed.antigravityDeliveryGuard } : {}),
+    };
+  };
+  // A cancellation can beat the receipt of an already committed write. Drain
+  // only within the original cleanup budget. Never resume execution here.
+  if (!lease && pendingClaim) {
+    try { lease = await boundedCleanup(() => pendingClaim!); }
+    catch { /* No confirmed claim to release. Preserve the original failure. */ }
+  }
   if (lease) {
+    // Losing permission to deliver after EOF must not strand a drained
+    // attempt. Settlement has its own deadline and exact stored lease check.
+    if (completed.terminal.kind === "ok") {
+      try { await awaitSession(() => lease!.assertCurrent()); }
+      catch (error) { revokeDelivery("final_authority", error); }
+    }
     let endAllowed = true;
     try {
-      if (completed.terminal.kind === "ok") await readSession(() => lease!.assertCurrent());
+      if (pendingBind) await boundedCleanup(() => pendingBind!.catch(() => {}));
       await boundedCleanup(() => sessionBindings.endAttempt(lease!, {
         terminationConfirmed: evidence.termination.cleanupComplete,
         assertCommitAllowed: () => {
           if (!endAllowed || performance.now() >= cleanupDeadline) throw new Error("ANTIGRAVITY session settlement callback retired");
         },
       }));
-    }
-    catch (error) {
-      const diagnostic = appendDiagnostic(priorDiagnostic(), "settlement", error, evidence);
-      completed = buildAntigravityFailureResult({ attempt, evidence, error: diagnostic,
-        suppressNativeOutput: true,
-        ...(partialSnapshot ? { partialSnapshot } : {}),
-        ...(completed.terminal.kind === "timeout" || completed.terminal.kind === "aborted"
-          ? { terminal: agentHarnessAttemptTerminal.setFailure(completed.terminal, { source: "prompt", error: diagnostic }) }
-          : {}),
-      });
+    } catch (error) {
+      revokeDelivery("settlement", error);
     } finally { endAllowed = false; }
-    const assertDeliveryCurrent = async () => {
-      attempt.hostCapabilities.assertActive();
-      await readSession(() => sessionBindings.assertResultCurrent(lease!));
-      attempt.hostCapabilities.assertActive();
-    };
-    completed.antigravityDeliveryGuard = assertDeliveryCurrent;
+    completed.antigravityDeliveryGuard = () => awaitSession(() => sessionBindings.assertResultCurrent(lease!));
   }
   try { await boundedCleanup(async () => { await attempt.hostCapabilities.trajectory?.flush(); }); } catch {
     // Optional diagnostics use only the allowance left after resource/session
@@ -618,14 +635,7 @@ export async function runAntigravityAttempt(params: {
   }
   if (completed.terminal.kind === "ok" && completed.antigravityDeliveryGuard) {
     try { await completed.antigravityDeliveryGuard(); }
-    catch (error) {
-      const guard = completed.antigravityDeliveryGuard;
-      completed = buildAntigravityFailureResult({ attempt, evidence, error: diagnosticError("final_authority", error, evidence),
-        suppressNativeOutput: true,
-        ...(partialSnapshot ? { partialSnapshot } : {}),
-      });
-      completed.antigravityDeliveryGuard = guard;
-    }
+    catch (error) { revokeDelivery("final_authority", error); }
   }
   return completed;
 }

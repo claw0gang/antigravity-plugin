@@ -1,17 +1,26 @@
-// Merge with the existing settings. Replace the project ID and adjust the agent ID.
-// Preserve allowlists and include the plugin and selected model where required.
+// Dedicated direct chat. Merge into existing settings and replace the project
+// and model with authorized values from AGY. Keep existing access restrictions.
+// For child delegation keep the tool-capable parent's own model and fallbacks
+// instead of the model block below. Keep the models mapping on the target agent.
 {
   plugins: {
     entries: {
       antigravity: {
         enabled: true,
-        config: { project: "YOUR-AGY-PROJECT-ID" },
+        config: {
+          project: "YOUR-AGY-PROJECT-ID",
+          mode: "accept-edits",
+          sandbox: true,
+          dangerouslySkipPermissions: false,
+          addDirs: [],
+        },
       },
     },
   },
   agents: {
     entries: {
       main: {
+        model: { primary: "antigravity/gemini-4-hydrogen-low", fallbacks: [] },
         models: {
           "antigravity/*": { agentRuntime: { id: "antigravity" } },
         },

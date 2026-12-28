@@ -123,10 +123,11 @@ function streamProtocolDiagnostic(error: unknown): string {
 async function boundedCallback(
   callback: (context: AgyCallbackContext) => void | Promise<void>,
   parent: AgyCallbackContext,
+  deadline = Infinity,
 ): Promise<void> {
   parent.assertActive();
   const controller = new AbortController();
-  const abort = (): void => controller.abort();
+  const abort = (): void => controller.abort(new AgyProcessError("aborted", "AGY operation was aborted"));
   parent.signal.addEventListener("abort", abort, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const context: AgyCallbackContext = Object.freeze({
@@ -141,13 +142,13 @@ async function boundedCallback(
     await Promise.race([
       Promise.resolve().then(() => { context.assertActive(); return callback(context); }),
       new Promise<never>((_, reject) => {
+        const remaining = deadline - performance.now();
         timer = setTimeout(() => {
-          controller.abort();
-          reject(new AgyProcessError("callback", "AGY callback exceeded its 1 second allowance"));
-        }, AGY_PROCESS_LIMITS.callbackMs);
-        controller.signal.addEventListener("abort", () => {
-          reject(new AgyProcessError("callback", "AGY callback authority expired"));
-        }, { once: true });
+          controller.abort(remaining <= AGY_PROCESS_LIMITS.callbackMs
+            ? new AgyProcessError("timeout", "AGY invocation deadline expired")
+            : new AgyProcessError("callback", "AGY callback exceeded its 1 second allowance"));
+        }, Math.min(AGY_PROCESS_LIMITS.callbackMs, Math.ceil(remaining)));
+        controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true });
       }),
     ]);
   } finally {
@@ -244,7 +245,9 @@ async function runBoundedProcess(
       stdio: "pipe" as const,
     };
     if (scope.assertCurrent) {
-      await boundedCallback(async (ctx) => { await scope.assertCurrent!(); ctx.assertActive(); }, context);
+      // The child's abort handler and deadline timer don't exist until spawn.
+      // Bound the last owner read by both the caller and the narrower process budget.
+      await boundedCallback(scope.assertCurrent, { ...context, signal: scope.signal ?? context.signal }, deadline);
     }
     context.assertActive();
     // Intentional CLI-bridge capability: command is a resolved executable, argv is structured,

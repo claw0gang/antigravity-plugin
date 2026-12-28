@@ -193,6 +193,39 @@ test("ordinary registration rejects a different returned conversation and retain
   } finally { await f.cleanup(); }
 });
 
+test("cancellation after EOF suppresses delivery but retires the drained claim for exact resume", async () => {
+  const f = await fixture();
+  try {
+    const controller = new AbortController();
+    const harness = f.register();
+    const canceled = await run(harness, {
+      ...f.attempt, abortSignal: controller.signal,
+      hostCapabilities: {
+        ...f.attempt.hostCapabilities,
+        trajectory: {
+          recordEvent(type) {
+            if (type === "antigravity.attempt_terminal") controller.abort();
+          },
+          async flush() {},
+        },
+      },
+    });
+    assert.ok(controller.signal.aborted);
+    assert.equal(canceled.antigravityEvidence.termination.cleanupComplete, true);
+    assert.deepEqual(canceled.assistantTexts, []);
+    assert.equal(canceled.currentAttemptCompletedAssistant, undefined);
+    assert.equal(canceled.replayMetadata.replaySafe, false);
+    const envelope = f.rows.get(f.session.sessionKey)!.pluginExtensions!.antigravity!;
+    assert.equal(envelope.activeAttempt, undefined);
+    assert.equal(canceled.terminal.kind, "aborted");
+    const resumed = await run(harness, { ...f.attempt, runId: "follow-up", prompt: "Next turn" });
+    assert.equal(resumed.terminal.kind, "ok");
+    const inputs = await f.inputs();
+    assert.equal(inputs.length, 2);
+    assert.deepEqual(inputs[1]!.args.slice(0, 2), ["--conversation", envelope.binding.conversationId]);
+  } finally { await f.cleanup(); }
+});
+
 test("structured native failure survives subsequent settlement and delivery refusals without exposing output", async () => {
   const f = await fixture();
   try {

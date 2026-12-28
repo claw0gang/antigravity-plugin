@@ -137,6 +137,7 @@ export function diagnosticError(stage: DiagnosticStage, original: unknown, evide
         ["ANTIGRAVITY requires a host canonical session adapter", "host canonical session adapter required"],
         ["ANTIGRAVITY cannot preserve required host context:", "cannot preserve required host context"],
         ["ANTIGRAVITY canonical binding changed during preparation;", "binding changed during preparation"],
+        ["ANTIGRAVITY resume native tool policy changed or is unproven;", "native tool policy changed or is unproven"],
         ["ANTIGRAVITY session attempt generation is stale", "attempt generation changed"],
         ["failed to persist ANTIGRAVITY canonical session", "canonical mutation rejected"],
         ["ANTIGRAVITY session settlement callback retired", "settlement deadline expired"],
@@ -173,5 +174,8 @@ export function diagnosticError(stage: DiagnosticStage, original: unknown, evide
   ];
   // Do not retain the original cause: Gateway formatters traverse Error.cause
   // and would otherwise expose untrusted native messages, paths or credentials.
-  return safeDiagnostic(`ANTIGRAVITY execution failed (${facts.join("; ")}); provider dispatch and outcome are not established`);
+  const outcome = stage === "session_prepare" && evidence.invocation === "not_started"
+    ? "AGY inference did not start for this attempt"
+    : "provider dispatch and outcome are not established";
+  return safeDiagnostic(`ANTIGRAVITY execution failed (${facts.join("; ")}); ${outcome}`);
 }
